@@ -27,8 +27,8 @@ The applied SQL changes are in `database/`. Apply the schema files in this order
 ## Production rollout
 
 1. GitHub Pages publishes from **main** and **/(root)**. Open the [live app](https://danielransleben-cmd.github.io/Family-gatherings/).
-2. Set the live app's exact HTTPS URL, including the trailing slash, as the Site URL and an allowed redirect URL in Supabase Auth URL Configuration.
-3. Supabase email confirmation is enabled. Its built-in mailer sends only to the project's team addresses. Use a zero-cost SMTP configuration for verified self-service signup and password recovery, or have the project administrator provision confirmed accounts for the initial family pilot. Never add relatives as Supabase project staff just to deliver email.
+2. Supabase Auth uses the live HTTPS URL as both the Site URL and an exact allowed redirect. Keep the trailing slash when updating these settings.
+3. Supabase email confirmation is enabled. Its built-in mailer sends only to the project's team addresses. Use a zero-cost SMTP configuration for verified self-service signup and password recovery, or use Authentication → Users → Add user → Create new user to provision confirmed accounts for the initial family pilot. Never add relatives as Supabase project staff just to deliver email.
 4. Verify two real family accounts in separate sessions. Create a group, join through a one-time invitation, schedule and confirm an event, and RSVP from the invited account. Verify an unrelated account sees zero family data.
 5. On Android Chrome, use **Install app** or the browser menu. On iPhone Safari, use **Share → Add to Home Screen**.
 
