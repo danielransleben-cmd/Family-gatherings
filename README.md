@@ -28,3 +28,6 @@ Household managers can maintain dependent names and optional month/day birthdays
 
 ## Timed scheduling milestone
 Added local wall-clock shift conflict evaluation, overnight carryover and holiday/override precedence with regression tests. Shift persistence, time zone conversion, UI and test execution verification pending.
+
+## Advanced schedule persistence
+Shift times, schedule timezone and employer holiday dates now persist in Supabase with group-scoped RLS. GitHub Actions passed on the timed scheduling test commit. Timezone validation, cycle consistency, frontend integration and behavioral database tests remain pending.
