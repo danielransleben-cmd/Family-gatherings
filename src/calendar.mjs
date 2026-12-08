@@ -1,5 +1,7 @@
 import { deleteRow, putRow, readTable, rpc } from './auth.mjs';
 import { availability, rankDates } from './scheduling.mjs';
+import { holidayDates } from './holidays.mjs';
+import { patterns, recognizeSchedule, shiftMinutes, simpleRotation, weekdays } from './schedule-options.mjs';
 import { shiftConflicts } from './shift-conflicts.mjs';
 import { button, card, field, form, node, select } from './ui.mjs';
 
@@ -12,11 +14,6 @@ const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 function clock(minutes) {
   return [Math.floor(minutes % 1440 / 60), minutes % 60].map(part => String(part).padStart(2, '0')).join(':');
-}
-
-function minute(time) {
-  const [hours, minutes] = time.split(':').map(Number);
-  return hours * 60 + minutes;
 }
 
 export async function sharedSchedules(groupId) {
@@ -65,57 +62,144 @@ function dayEditor(container, entries) {
   });
 }
 
-export async function schedulePage(ctx) {
-  const own = (await sharedSchedules(ctx.group.id)).get(ctx.user.id);
-  const schedule = own?.rotation ? own : { anchor: today(), rotation: ['unavailable', 'available'] };
+function rotationEditor(ctx, schedule) {
+  const initial = recognizeSchedule(schedule);
   const rows = node('div', { className: 'cycle-days' });
-  const addDay = dayEditor(rows, schedule);
-  const ownKeys = { group_id: ctx.group.id, user_id: ctx.user.id };
-  const editor = form('Save rotation', async values => {
-    const rotation = [];
-    const shifts = [];
-    for (const row of rows.children) {
-      const status = row.querySelector('[name=status]').value;
-      const start = row.querySelector('[name=shift-start]').value;
-      const end = row.querySelector('[name=shift-end]').value;
-      rotation.push(status);
-      if (!start && !end) continue;
-      if (!start || !end || start === end) throw Error('Enter two different times for each timed shift.');
-      const from = minute(start);
-      const to = minute(end);
-      shifts.push({ cycle_day: rotation.length - 1, start_minute: from, end_minute: to < from ? to + 1440 : to });
+  const addDay = dayEditor(rows, schedule ?? { rotation: ['unavailable', 'available'] });
+  const pattern = select('Work pattern', 'pattern', patterns, initial.pattern);
+  const workdays = node('fieldset', { className: 'schedule-fieldset weekday-options' },
+    node('legend', {}, 'Workdays'),
+    weekdays.map((day, index) => node('label', { className: 'check weekday' },
+      node('input', { type: 'checkbox', value: String(index), checked: (initial.workdays ?? [0, 1, 2, 3, 4]).includes(index) }),
+      day)));
+  const shiftTimes = node('fieldset', { className: 'schedule-fieldset form-grid' },
+    field('Shift starts', 'shift-start', { type: 'time', required: true, value: initial.shift ? clock(initial.shift.start) : '' }),
+    field('Shift ends', 'shift-end', { type: 'time', required: true, value: initial.shift ? clock(initial.shift.end) : '' }));
+  const custom = node('fieldset', { className: 'schedule-fieldset' },
+    node('legend', {}, 'Days in your cycle'),
+    node('p', { className: 'muted' }, 'Leave both times blank for an all-day status.'), rows, addDay);
+  const anchor = node('input', { name: 'anchor', type: 'date', required: true, value: schedule?.anchor ?? today() });
+  const anchorText = node('span');
+  const updateMode = () => {
+    const mode = pattern.querySelector('select').value;
+    workdays.hidden = workdays.disabled = mode !== 'weekly';
+    shiftTimes.hidden = shiftTimes.disabled = mode === 'custom';
+    custom.hidden = custom.disabled = mode !== 'custom';
+    anchorText.textContent = mode === 'weekly' ? 'Schedule starts' : mode === 'custom' ? 'First day of the cycle' : 'First workday of the cycle';
+  };
+  pattern.onchange = updateMode;
+  updateMode();
+  return form('Save work schedule', async values => {
+    let data;
+    if (values.pattern === 'custom') {
+      const rotation = [];
+      const shifts = [];
+      for (const [cycle_day, row] of Array.from(rows.children).entries()) {
+        rotation.push(row.querySelector('[name=status]').value);
+        const start = row.querySelector('[name=shift-start]').value;
+        const end = row.querySelector('[name=shift-end]').value;
+        if (start || end) shifts.push({ cycle_day, ...shiftMinutes(start, end) });
+      }
+      data = { rotation, shifts };
+    } else {
+      const days = Array.from(workdays.querySelectorAll('input:checked'), input => Number(input.value));
+      data = simpleRotation(values.pattern, values.anchor, days, shiftMinutes(values['shift-start'], values['shift-end']));
     }
     await rpc('save_work_rotation', {
-      p_group: ownKeys.group_id, p_anchor: values.anchor, p_timezone: values.timezone, p_rotation: rotation, p_shifts: shifts,
+      p_group: ctx.group.id, p_anchor: values.anchor, p_timezone: values.timezone, p_rotation: data.rotation, p_shifts: data.shifts,
     });
-    return 'Rotation saved for this family.';
+    return 'Work schedule saved.';
   },
-  field('First day of the cycle', 'anchor', { type: 'date', required: true, value: schedule.anchor }),
-  field('Work time zone', 'timezone', { required: true, value: schedule.timezone || timeZone }),
-  node('p', { className: 'muted' }, 'Leave both times blank for an all-day status. An earlier end time finishes the following day.'),
-  rows, addDay);
+  pattern, workdays, shiftTimes, custom, node('label', {}, anchorText, anchor),
+  node('p', { className: 'muted' }, 'An end time earlier than the start finishes the next day.'),
+  node('details', {}, node('summary', {}, 'Work time zone'),
+    field('Time zone', 'timezone', { required: true, value: schedule?.timezone || timeZone })));
+}
+
+const holidayFormatter = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC',
+});
+
+function holidayEditor(own, ownKeys) {
+  const saved = new Map(Object.entries(own?.holidayLabels ?? {}));
+  const pending = new Map();
+  const thisYear = Number(today().slice(0, 4));
+  const year = field('Year', 'year', { type: 'number', min: 1900, max: 9998, step: 1, required: true, value: String(thisYear) });
+  const yearInput = year.querySelector('input');
+  const choices = node('fieldset', { className: 'schedule-fieldset holiday-options' }, node('legend', {}, 'Days you have off'));
+  const showYear = () => {
+    if (!yearInput.validity.valid) {
+      choices.replaceChildren(node('legend', {}, 'Days you have off'), node('p', {}, 'Enter a year from 1900 to 9998.'));
+      return;
+    }
+    const selectedYear = yearInput.valueAsNumber;
+    const rows = holidayDates(selectedYear);
+    const listed = new Set(rows.map(row => row.day));
+    for (const [day, label] of saved) {
+      if (day.startsWith(String(selectedYear) + '-') && !listed.has(day)) rows.push({ day, label });
+    }
+    rows.sort((a, b) => a.day.localeCompare(b.day));
+    choices.replaceChildren(node('legend', {}, 'Days you have off'), ...rows.map(({ day, label }) => {
+      const checkbox = node('input', { type: 'checkbox', checked: pending.get(day)?.checked ?? saved.has(day) });
+      checkbox.onchange = () => {
+        if (checkbox.checked === saved.has(day)) pending.delete(day);
+        else pending.set(day, { label, checked: checkbox.checked });
+      };
+      return node('label', { className: 'check holiday-option' }, checkbox,
+        node('span', {}, node('strong', {}, saved.get(day) ?? label),
+          node('span', { className: 'muted' }, holidayFormatter.format(new Date(day + 'T00:00:00Z')))));
+    }));
+  };
+  year.onchange = showYear;
+  showYear();
+  return form('Save holidays', async () => {
+    const changes = [...pending];
+    if (!changes.length) return 'No holiday changes to save.';
+    choices.disabled = yearInput.disabled = true;
+    try {
+      for (const [day, { checked, label }] of changes) {
+        if (checked) {
+          await putRow('employer_holidays', { ...ownKeys, day }, { label });
+          saved.set(day, label);
+        } else {
+          const filters = { ...ownKeys, day };
+          if ((await readTable('employer_holidays', filters)).length) await deleteRow('employer_holidays', filters);
+          saved.delete(day);
+        }
+        pending.delete(day);
+      }
+      return 'Holidays saved.';
+    } finally {
+      choices.disabled = yearInput.disabled = false;
+      showYear();
+    }
+  }, year, node('p', { className: 'muted' }, 'Check the dates your employer gives you off, including observed dates when applicable.'), choices);
+}
+
+export async function schedulePage(ctx) {
+  const own = (await sharedSchedules(ctx.group.id)).get(ctx.user.id);
+  const ownKeys = { group_id: ctx.group.id, user_id: ctx.user.id };
   const dates = Object.entries(own?.overrides ?? {}).sort();
-  const holidays = [...(own?.holidays ?? [])].sort();
-  const remove = (table, day) => ctx.action(async () => {
-    await deleteRow(table, { ...ownKeys, day });
+  const removeException = day => ctx.action(async () => {
+    await deleteRow('schedule_overrides', { ...ownKeys, day });
     await ctx.reload();
   });
   return [
-    card('Work rotation', editor),
+    card('Work schedule', rotationEditor(ctx, own?.rotation ? own : undefined)),
+    card('Employer holidays', holidayEditor(own, ownKeys),
+      node('details', {}, node('summary', {}, 'Add a custom holiday'),
+        form('Save custom holiday', async values => {
+          await putRow('employer_holidays', { ...ownKeys, day: values.day }, { label: values.label.trim() || 'Employer holiday' });
+          await ctx.reload();
+        }, field('Date', 'day', { type: 'date', min: '1900-01-01', max: '9998-12-31', required: true }),
+        field('Holiday name', 'label', { maxLength: 150 })))),
     card('Schedule exceptions',
       form('Save exception', async values => {
         await putRow('schedule_overrides', { ...ownKeys, day: values.day }, { status: values.status });
         await ctx.reload();
       }, field('Date', 'day', { type: 'date', required: true }), select('Availability', 'status', statusLabels)),
       node('ul', { className: 'records' }, dates.map(([day, status]) =>
-        node('li', {}, day + ' · ' + status, button('Remove', remove('schedule_overrides', day)))))),
-    card('Employer holidays',
-      form('Save holiday', async values => {
-        await putRow('employer_holidays', { ...ownKeys, day: values.day }, { label: values.label.trim() || 'Employer holiday' });
-        await ctx.reload();
-      }, field('Date', 'day', { type: 'date', required: true }), field('Holiday name', 'label', { maxLength: 150 })),
-      node('ul', { className: 'records' }, holidays.map(day =>
-        node('li', {}, day + ' · ' + own.holidayLabels[day], button('Remove', remove('employer_holidays', day)))))),
+        node('li', {}, day + ' · ' + status, button('Remove', removeException(day)))))),
   ];
 }
 

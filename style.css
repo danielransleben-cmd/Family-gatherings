@@ -54,3 +54,14 @@ summary { cursor: pointer; padding-block: .35rem; font-weight: 600; }
 .message, #global-status { color: #744221; margin-block: 0; }
 .message:empty, #global-status:empty { display: none; }
 button + button { margin-inline-start: .25rem; }
+.schedule-fieldset { border: 0; min-width: 0; margin: 0; padding: 0; }
+.schedule-fieldset[hidden] { display: none; }
+.schedule-fieldset legend { font-weight: 600; padding: 0; margin-bottom: .35rem; }
+.weekday-options { display: flex; flex-wrap: wrap; gap: .35rem; }
+.weekday, .holiday-option { min-height: 44px; cursor: pointer; }
+.weekday { border: 1px solid var(--line); padding: .35rem .55rem; border-radius: .45rem; }
+.weekday:has(input:checked) { background: #d9e7db; }
+.holiday-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .35rem .75rem; }
+.holiday-option { padding: .35rem .45rem; border-bottom: 1px solid var(--line); align-items: center; }
+.holiday-option input { flex: none; }
+.holiday-option strong, .holiday-option .muted { display: block; }
