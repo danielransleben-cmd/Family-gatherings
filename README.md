@@ -10,3 +10,6 @@ Secure database schema and authentication, shared schedules, events, households,
 
 ## Database milestone
 Initial profiles, groups, memberships, rotations and overrides migration applied. RLS and explicit grants configured. Group creation and invitation enrollment intentionally not yet exposed to clients. End-to-end authorization tests and frontend authentication remain pending.
+
+## Enrollment milestone
+Authenticated group creation and owner-issued single-use invitations implemented in `database/private_group_invites.sql` and applied. Invitations expire after seven days and only hashes are stored. Client UI and multi-account behavioral testing remain pending.
