@@ -1,4 +1,4 @@
-import { deleteRow, insertRow, putRow, readTable, rpc } from './auth.mjs';
+import { deleteRow, insertRow, putRow, readTable, rpc, updateRow } from './auth.mjs';
 import { rankDates } from './scheduling.mjs';
 import { blockDescription, blockedFor, occursOn, ordinals, weekendSpans } from './availability-blocks.mjs';
 import { availabilityMonth } from './availability-month.mjs';
@@ -180,67 +180,118 @@ function holidayEditor(own, ownKeys) {
 }
 
 function plansEditor(ctx, own, ownKeys) {
+  const audience = select('Who is unavailable?', 'audience', [['self', 'I’m unavailable'], ['kids', 'Kids are away']]);
   const type = select('Repeats', 'repeat', [['once', 'One time'], ['weekends', 'Selected weekends each month']], 'once');
   const firstDay = node('input', { name: 'first', type: 'date', required: true, value: today() });
   const lastDay = node('input', { name: 'last', type: 'date' });
   const endHint = node('span');
+  const startsOn = select('Weekend starts on', 'weekend', weekendSpans, '5');
   const weekends = node('fieldset', { className: 'schedule-fieldset' },
     node('legend', {}, 'Which weekends?'),
     node('div', { className: 'weekday-options' }, ordinals.map((label, index) =>
       node('label', { className: 'check weekday' },
         node('input', { type: 'checkbox', value: String(index + 1) }), label))),
-    select('Weekend starts on', 'weekend', weekendSpans, '5'),
+    startsOn,
     node('p', { className: 'muted' }, 'Weekends are counted by their first day, even when they run into the next month.'));
+  const mode = type.querySelector('select');
+  const who = audience.querySelector('select');
+  const weekendStart = startsOn.querySelector('select');
+  const choices = [...weekends.querySelectorAll('input')];
+  const list = node('ul', { className: 'records' });
+  const editing = node('h3', { hidden: true }, 'Edit plan');
+  const cancel = button('Cancel edit', () => resetEditor(), { hidden: true });
+  let blocks = [...(own?.blocks ?? [])];
+  let original;
+  let saving = false;
+
   const updateMode = () => {
-    const recurring = type.querySelector('select').value === 'weekends';
+    const recurring = mode.value === 'weekends';
     weekends.hidden = weekends.disabled = !recurring;
     endHint.textContent = recurring ? 'Repeat through (optional)' : 'Last day (optional)';
   };
-  type.onchange = updateMode;
-  updateMode();
-  let blocks = [...(own?.blocks ?? [])];
-  const list = node('ul', { className: 'records' });
-  const refreshList = () => {
+
+  function resetEditor() {
+    original = undefined;
+    editor.reset();
+    firstDay.value = today();
+    submit.textContent = 'Save plan';
+    editing.hidden = cancel.hidden = true;
+    message.textContent = '';
+    updateMode();
+  }
+
+  function editPlan(block) {
+    if (saving) return;
+    original = block;
+    who.value = block.audience;
+    mode.value = block.weekend_start === null ? 'once' : 'weekends';
+    firstDay.value = block.start_on;
+    lastDay.value = block.weekend_start === null && block.end_on === block.start_on ? '' : block.end_on ?? '';
+    weekendStart.value = String(block.weekend_start ?? 5);
+    choices.forEach(input => { input.checked = block.weekends.includes(Number(input.value)); });
+    editing.hidden = cancel.hidden = false;
+    submit.textContent = 'Save changes';
+    message.textContent = '';
+    updateMode();
+    who.focus();
+  }
+
+  function refreshList() {
     list.hidden = blocks.length === 0;
     blocks.sort((a, b) => a.start_on.localeCompare(b.start_on));
     list.replaceChildren(...blocks.map(block => {
       const [label, ...detail] = blockDescription(block);
       return node('li', {},
         node('div', {}, node('strong', {}, label), node('div', { className: 'muted' }, detail.join(' · '))),
-        button('Remove', ctx.action(async () => {
-          await deleteRow('availability_blocks', { ...ownKeys, id: block.id });
-          blocks = blocks.filter(entry => entry.id !== block.id);
-          refreshList();
-        })));
+        node('div', { className: 'actions' },
+          button('Edit plan', () => editPlan(block)),
+          button('Remove', ctx.action(async () => {
+            if (saving) return;
+            await deleteRow('availability_blocks', { ...ownKeys, id: block.id });
+            blocks = blocks.filter(entry => entry.id !== block.id);
+            if (original?.id === block.id) resetEditor();
+            refreshList();
+          }))));
     }));
-  };
-  refreshList();
+  }
+
   const editor = form('Save plan', async values => {
     const recurring = values.repeat === 'weekends';
-    const selected = Array.from(weekends.querySelectorAll('input:checked'), input => Number(input.value));
+    const selected = choices.filter(input => input.checked).map(input => Number(input.value));
     if (recurring && !selected.length) throw Error('Choose at least one weekend.');
     if (values.last && values.last < values.first) throw Error('The last day must be on or after the first day.');
-    const [saved] = await insertRow('availability_blocks', {
-      ...ownKeys,
+    const changes = {
       audience: values.audience,
       start_on: values.first,
       end_on: values.last || (recurring ? null : values.first),
-      time_zone: own?.timezone || timeZone,
       weekend_start: recurring ? Number(values.weekend) : null,
       weekends: recurring ? selected : [],
-    });
-    blocks.push(saved);
-    refreshList();
-    editor.reset();
-    firstDay.value = today();
-    updateMode();
-    return 'Plan saved.';
+    };
+    const existing = original;
+    saving = cancel.disabled = true;
+    try {
+      if (existing) {
+        await updateRow('availability_blocks', { ...ownKeys, id: existing.id }, changes);
+        blocks = blocks.map(entry => entry.id === existing.id ? { ...entry, ...changes } : entry);
+      } else {
+        const [saved] = await insertRow('availability_blocks', { ...ownKeys, ...changes, time_zone: own?.timezone || timeZone });
+        blocks.push(saved);
+      }
+      refreshList();
+      resetEditor();
+      return existing ? 'Plan updated.' : 'Plan saved.';
+    } finally {
+      saving = cancel.disabled = false;
+    }
   },
-  select('Who is unavailable?', 'audience', [['self', 'I’m unavailable'], ['kids', 'Kids are away']]),
-  type, weekends,
+  audience, type, weekends,
   node('div', { className: 'form-grid' }, node('label', {}, 'First day', firstDay), node('label', {}, endHint, lastDay)));
-  return [editor, list];
-
+  const submit = editor.querySelector('[type=submit]');
+  const message = editor.querySelector('[role=status]');
+  type.onchange = updateMode;
+  updateMode();
+  refreshList();
+  return [editing, editor, cancel, list];
 }
 
 export async function schedulePage(ctx) {

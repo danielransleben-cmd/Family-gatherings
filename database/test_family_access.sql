@@ -57,6 +57,14 @@ begin
   insert into public.availability_blocks (group_id, user_id, audience, start_on, time_zone, weekend_start, weekends)
     values (family_id, owner_id, 'kids', '2026-12-01', 'America/Chicago', 5, array[1, 3, 5]::smallint[])
     returning id into plan_id;
+  update public.availability_blocks set weekends = array[1, 3]::smallint[] where id = plan_id;
+  get diagnostics affected = row_count;
+  if affected <> 1 then raise exception 'The member could not edit their own availability'; end if;
+  begin
+    update public.availability_blocks set user_id = guest_id where id = plan_id;
+    raise exception 'Availability ownership could be reassigned';
+  exception when insufficient_privilege then null;
+  end;
   begin
     insert into public.availability_blocks (group_id, user_id, audience, start_on, time_zone, weekend_start, weekends)
       values (family_id, owner_id, 'kids', '2026-12-01', 'America/Chicago', 5, array[6]::smallint[]);
@@ -118,6 +126,9 @@ begin
   if not exists(select 1 from public.availability_blocks where id = plan_id and audience = 'kids') then
     raise exception 'Guest cannot read shared availability';
   end if;
+  update public.availability_blocks set weekends = array[2, 4]::smallint[] where id = plan_id;
+  get diagnostics affected = row_count;
+  if affected <> 0 then raise exception 'Guest can edit another member’s availability'; end if;
   delete from public.availability_blocks where id = plan_id;
   get diagnostics affected = row_count;
   if affected <> 0 then raise exception 'Guest can delete another member’s availability'; end if;
