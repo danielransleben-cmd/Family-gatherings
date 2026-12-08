@@ -470,7 +470,21 @@ nav button[aria-current] { background: #f0e2c8; border-color: #d9c59f; }
   flex: none;
   color: var(--slate);
 }
-.calendar-icon-event { border: 1.5px solid currentColor; border-top-width: 3px; border-radius: .14rem; }
+.calendar-icon-event {
+  display: inline-grid;
+  place-items: center;
+  width: .9rem;
+  height: .8rem;
+  color: #f5bf2e;
+  font: 1rem/.8rem system-ui, sans-serif;
+}
+.calendar-icon-event::before {
+  content: '★';
+  -webkit-text-stroke: .6px #765014;
+}
+@media (forced-colors: active) {
+  .calendar-icon-event::before { -webkit-text-stroke: 0; }
+}
 .calendar-icon-birthday { color: var(--ochre); border-radius: .12rem; border-bottom: 5px solid currentColor; }
 .calendar-icon-birthday::before {
   content: '';
