@@ -1,8 +1,9 @@
-import { deleteRow, insertRow, putRow, readAllRows, readTable, updateRow } from './auth.mjs';
-import { intervalAvailability, sharedSchedules } from './calendar.mjs';
+import { deleteRow, insertRow, putRow, readAllRows, readTable, rpc, updateRow } from './auth.mjs';
+import { dateAssessment, dateRanking, intervalAvailability, plannerStatus, sharedSchedules, today } from './calendar.mjs';
+import { availabilityMonth, calendarIcon } from './availability-month.mjs';
 import { calendarImport } from './calendar-import.mjs';
 import { eventLink } from './event-links.mjs';
-import { plannedEventTimes } from './planned-event.mjs';
+import { plannerEventTiming } from './planned-event.mjs';
 import { parseCalendar } from './ical.mjs';
 import { button, card, copyableLink, dateLabel, eventTimes, field, form, localInput, node, select } from './ui.mjs';
 
@@ -33,10 +34,10 @@ function dateFields(event = {}) {
 function plannedDateFields(plan) {
   return [
     node('div', { className: 'form-grid' },
-      field('Event date', 'date', { type: 'date', required: true, value: plan.date }),
-      field('Start time', 'start', { type: 'time', required: true, value: plan.from ?? '' }),
+      field('Event date', 'date', { type: 'date', value: plan.date ?? '' }),
+      field('Start time (optional)', 'start', { type: 'time', value: plan.from ?? '' }),
       field('End time (optional)', 'end', { type: 'time', value: plan.to ?? '' })),
-    node('p', { className: 'muted' }, 'An earlier end time finishes the next day.'),
+    node('p', { className: 'muted' }, 'Leave both times blank for an all-day event. An earlier end time finishes the next day.'),
   ];
 }
 
@@ -47,10 +48,10 @@ function eventEditor(ctx, event, draft = event, plan) {
     const details = {
       title: values.title.trim(), description: values.description.trim(), location: values.location.trim(),
       status: values.status,
-      ...(plan ? plannedEventTimes(values.date, start, end) : eventTimes(start, end)),
+      ...(plan ? plannerEventTiming(values.date, start, end) : eventTimes(start, end)),
     };
     if (!details.title) throw Error('Enter an event name.');
-    if (details.status === 'confirmed' && !details.starts_at) throw Error('Choose a start time to confirm an event.');
+    if (details.status === 'confirmed' && !details.starts_at) throw Error('Choose a date to confirm an event.');
     if (event) {
       await updateRow('events', { id: event.id, group_id: ctx.group.id }, details);
       return ctx.reload();
@@ -62,13 +63,6 @@ function eventEditor(ctx, event, draft = event, plan) {
   field('Location', 'location', { value: draft?.location ?? '', maxLength: 300 }),
   node('label', {}, 'Details', node('textarea', { name: 'description', maxLength: 4000, value: draft?.description ?? '' })),
   plan ? plannedDateFields(plan) : dateFields(draft), select('Status', 'status', event ? eventStatuses : eventStatuses.slice(0, 2), event?.status ?? 'planning'));
-}
-
-export function plannedEventPage(ctx, plan) {
-  return [
-    button('Back to Find dates', () => ctx.go('planner', plan)),
-    card('New event', eventEditor(ctx, undefined, undefined, plan)),
-  ];
 }
 
 function calendarFile(event) {
@@ -133,55 +127,110 @@ function eventStatus(status) {
   return node('span', { className: 'event-status status-' + status }, label);
 }
 
-export async function eventsPage(ctx) {
+function eventItem(ctx, event, pending) {
+  const row = button(event.title, () => ctx.go('event', event.id), { className: 'event-row' });
+  row.replaceChildren(
+    node('span', { className: 'event-info' }, node('strong', {}, event.title),
+      node('span', { className: 'muted' }, dateRange(event))),
+    pending ? node('span', { className: 'event-status status-planning' }, 'RSVP needed') : eventStatus(event.status),
+  );
+  return row;
+}
+
+function eventList(ctx, events) {
+  const list = node('ul', { className: 'event-list' });
+  let shown = 0;
+  const more = button('Show more events', () => append());
+  function append() {
+    const batch = events.slice(shown, shown + 40);
+    list.append(...batch.map(event => node('li', {}, eventItem(ctx, event))));
+    shown += batch.length;
+    more.hidden = shown >= events.length;
+  }
+  append();
+  return [list, more];
+}
+
+export function eventOccursOn(event, date) {
+  if (!event.starts_at || event.status === 'cancelled') return false;
+  if (event.all_day) {
+    const start = event.starts_at.slice(0, 10);
+    return start === date || (start < date && Boolean(event.ends_at) && date < event.ends_at.slice(0, 10));
+  }
+  const start = new Date(date + 'T00:00');
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+  const eventStart = new Date(event.starts_at);
+  return eventStart < end && (eventStart >= start || Boolean(event.ends_at && new Date(event.ends_at) > start));
+}
+
+const eventColumns = 'id,title,status,starts_at,ends_at,all_day';
+
+export async function eventsPage(ctx, initial) {
   const group = { group_id: ctx.group.id };
-  const [events, assignments, replies] = await Promise.all([
-    readAllRows('events', group, 'id,title,status,starts_at,ends_at,all_day'),
+  const [events, assignments, replies, birthdays, dependentBirthdays, schedules] = await Promise.all([
+    readAllRows('events', group, eventColumns),
     readTable('event_attendees', { ...group, user_id: ctx.user.id }),
     readTable('event_rsvps', { ...group, user_id: ctx.user.id }),
+    readTable('member_birthdays', { ...group, share_birthday: true }),
+    rpc('shared_dependent_birthdays', { p_group: ctx.group.id }),
+    sharedSchedules(ctx.group.id),
   ]);
-  events.sort((a, b) => (a.starts_at ?? '9999').localeCompare(b.starts_at ?? '9999'));
-  const day = new Date();
-  day.setHours(0, 0, 0, 0);
-  const date = day.toLocaleDateString('sv-SE');
-  const hasPassed = event => event.all_day
-    ? (event.ends_at ? event.ends_at.slice(0, 10) <= date : event.starts_at.slice(0, 10) < date)
-    : new Date(event.ends_at ?? event.starts_at) < day;
-  const upcoming = events.filter(event => event.status !== 'cancelled' && (!event.starts_at || !hasPassed(event)));
-  const upcomingIds = new Set(upcoming.map(event => event.id));
-  const archive = events.filter(event => !upcomingIds.has(event.id)).reverse();
+  events.sort((a, b) => (a.starts_at ?? '').localeCompare(b.starts_at ?? ''));
+  const birthdayRows = [
+    ...birthdays.map(row => ({ ...row, display_name: row.user_id === ctx.user.id ? 'My birthday' : ctx.name(row.user_id) + ' · Birthday' })),
+    ...dependentBirthdays.map(row => ({ ...row, display_name: row.display_name + ' · Birthday' })),
+  ];
   const assigned = new Set(assignments.map(row => row.event_id));
   const replied = new Set(replies.map(row => row.event_id));
-  const awaitingRsvp = upcoming.filter(event => event.status === 'confirmed' && assigned.has(event.id) && !replied.has(event.id));
-  const eventItem = event => {
-    const row = button(event.title, () => ctx.go('event', event.id), { className: 'event-row' });
-    row.replaceChildren(
-      node('span', { className: 'event-info' }, node('strong', {}, event.title),
-        node('span', { className: 'muted' }, dateRange(event))),
-      eventStatus(event.status),
-    );
-    return node('li', {}, row);
-  };
-  const list = items => {
-    const eventsList = node('ul', { className: 'event-list' });
-    let shown = 0;
-    const more = button('Show more events', () => append());
-    const append = () => {
-      const batch = items.slice(shown, shown + 40);
-      eventsList.append(...batch.map(eventItem));
-      shown += batch.length;
-      more.hidden = shown >= items.length;
-    };
-    append();
-    return [eventsList, more];
-  };
+  const day = today();
+  const pending = event => event.status === 'confirmed' && assigned.has(event.id) && !replied.has(event.id)
+    && (event.all_day ? (event.ends_at ? event.ends_at.slice(0, 10) > day : event.starts_at.slice(0, 10) >= day)
+      : new Date(event.ends_at ?? event.starts_at) >= new Date(day + 'T00:00'));
+  const calendar = availabilityMonth(day, date => ctx.roster.map(person => ({
+    id: person.user_id, required: true, ...dateAssessment(date, schedules.get(person.user_id), true),
+  })), ctx.name, plannerStatus, {
+    initialDate: initial ?? ctx.view.calendarDate,
+    onSelect: date => { ctx.view.calendarDate = date; },
+    planEvent: date => ctx.go('planner', { date }),
+    entries: date => [
+      ...events.filter(event => eventOccursOn(event, date)).map(event =>
+        ({ kind: 'event', content: () => eventItem(ctx, event, pending(event)) })),
+      ...birthdayRows.filter(row => row.birth_month === Number(date.slice(5, 7)) && row.birth_day === Number(date.slice(8)))
+        .map(row => ({ kind: 'birthday', content: () => node('div', { className: 'calendar-birthday' }, calendarIcon('birthday'), row.display_name) })),
+    ],
+  });
+  const panel = card('Family calendar', calendar.content);
+  panel.classList.add('family-calendar');
+  return [panel];
+}
+
+export async function eventPlannerPage(ctx, plan = {}) {
+  const group = { group_id: ctx.group.id };
+  const [schedules, events] = await Promise.all([
+    sharedSchedules(ctx.group.id), readAllRows('events', group, eventColumns),
+  ]);
+  const editor = eventEditor(ctx, undefined, undefined, plan);
+  const date = editor.querySelector('[name=date]');
+  const confirmation = node('p', { className: 'planner-selection', role: 'status' });
+  const ranking = dateRanking(ctx, schedules, slot => {
+    date.value = slot.date;
+    if (slot.from) {
+      editor.querySelector('[name=start]').value = slot.from;
+      editor.querySelector('[name=end]').value = slot.to;
+    }
+    confirmation.textContent = 'Event date set to ' + utcDateLabel.format(new Date(slot.date + 'T00:00:00Z')) + '.';
+    date.focus();
+  }, plan);
+  const noDate = events.filter(event => !event.starts_at && event.status !== 'cancelled');
+  const cancelled = events.filter(event => event.status === 'cancelled');
+  const planner = card('Event planner', ranking, confirmation, editor);
+  planner.classList.add('event-planner');
   return [
-    ...(awaitingRsvp.length ? [card('Awaiting your RSVP', list(awaitingRsvp))] : []),
-    card('Family calendar', upcoming.length ? list(upcoming) : node('p', { className: 'empty-state' }, 'No upcoming events. Create one below.'),
-      button('View availability', () => ctx.go('planner')),
-      calendarImport(ctx),
-      archive.length > 0 && node('details', {}, node('summary', {}, 'Past and cancelled events'), list(archive))),
-    card('New event', eventEditor(ctx), importCalendar(ctx)),
+    planner,
+    ...(noDate.length ? [card('Events without a date', eventList(ctx, noDate))] : []),
+    card('Calendar imports', calendarImport(ctx), importCalendar(ctx)),
+    ...(cancelled.length ? [card('Cancelled events', eventList(ctx, cancelled))] : []),
   ];
 }
 
@@ -210,7 +259,7 @@ function proposalsCard(ctx, event, organizer, proposals, votes, attendees, sched
       organizer && active && node('div', { className: 'actions' },
         button('Confirm this time', ctx.action(async () => {
           await updateRow('events', { id: event.id, group_id: ctx.group.id }, {
-            starts_at: proposal.starts_at, ends_at: proposal.ends_at, status: 'confirmed',
+            starts_at: proposal.starts_at, ends_at: proposal.ends_at, status: 'confirmed', all_day: false,
           });
           await ctx.reload();
         })),
@@ -256,27 +305,25 @@ function attendeesCard(ctx, event, organizer, attendees, rsvps) {
     select('Attendance', 'required', [['false', 'Optional'], ['true', 'Required']])));
 }
 
-function dependentRsvps(ctx, event, households, dependents, rsvps) {
-  const ownHouseholds = new Set(households.filter(house => house.manager_id === ctx.user.id).map(house => house.id));
-  const entries = dependents.filter(dependent =>
-    ownHouseholds.has(dependent.household_id) || rsvps.some(reply => reply.dependent_id === dependent.id));
-  if (!entries.length) return [];
-  return [card('Household RSVPs', entries.map(dependent => {
-    const response = rsvps.find(reply => reply.dependent_id === dependent.id)?.response;
-    const key = { event_id: event.id, dependent_id: dependent.id };
-    const label = responses.find(([value]) => value === response)?.[1] ?? 'Awaiting RSVP';
-    const manager = ownHouseholds.has(dependent.household_id);
-    return node('article', { className: 'subcard' },
-      node('h3', {}, dependent.display_name), node('p', { className: 'muted' }, label),
-      manager && event.status !== 'cancelled' && form('Save household RSVP', async values => {
-        await putRow('dependent_rsvps', key, { response: values.response }, { group_id: ctx.group.id });
-        await ctx.reload();
-      }, select('RSVP for ' + dependent.display_name, 'response', responses, response ?? 'yes')),
-      manager && response && button('Clear RSVP', ctx.action(async () => {
-        await deleteRow('dependent_rsvps', key);
-        await ctx.reload();
-      })));
-  }))];
+function dependentRsvps(ctx, event, dependents, rsvps, shared) {
+  if (!dependents.length && !shared.length) return [];
+  return [card('Household RSVPs',
+    shared.map(row => node('p', {}, row.display_name + ' · ' + responses.find(([value]) => value === row.response)[1])),
+    dependents.map(dependent => {
+      const response = rsvps.find(reply => reply.dependent_id === dependent.id)?.response;
+      const key = { event_id: event.id, dependent_id: dependent.id };
+      const label = responses.find(([value]) => value === response)?.[1] ?? 'Awaiting RSVP';
+      return node('article', { className: 'subcard' },
+        node('h3', {}, dependent.display_name), node('p', { className: 'muted' }, label),
+        event.status !== 'cancelled' && form('Save household RSVP', async values => {
+          await putRow('dependent_rsvps', key, { response: values.response }, { group_id: ctx.group.id });
+          await ctx.reload();
+        }, select('RSVP for ' + dependent.display_name, 'response', responses, response ?? 'yes')),
+        response && button('Clear RSVP', ctx.action(async () => {
+          await deleteRow('dependent_rsvps', key);
+          await ctx.reload();
+        })));
+    }))];
 }
 
 function suppliesCard(ctx, event, organizer, items, pledges) {
@@ -320,13 +367,13 @@ function suppliesCard(ctx, event, organizer, items, pledges) {
 
 export async function eventPage(ctx, id) {
   const eventKey = { group_id: ctx.group.id, event_id: id };
-  const [[event], proposals, attendees, rsvps, comments, items, votes, pledges, schedules, households, dependents, dependentReplies] = await Promise.all([
+  const [[event], proposals, attendees, rsvps, comments, items, votes, pledges, schedules, dependents, dependentReplies, sharedReplies] = await Promise.all([
     readTable('events', { id, group_id: ctx.group.id }),
     ...['event_proposals', 'event_attendees', 'event_rsvps', 'event_comments', 'event_items'].map(table => readTable(table, eventKey)),
     readTable('proposal_votes', { group_id: ctx.group.id }), readTable('item_signups', { group_id: ctx.group.id }),
     sharedSchedules(ctx.group.id),
-    readTable('households', { group_id: ctx.group.id }), readTable('dependents', { group_id: ctx.group.id }),
-    readTable('dependent_rsvps', eventKey),
+    readTable('dependents', { group_id: ctx.group.id }), readTable('dependent_rsvps', eventKey),
+    rpc('shared_dependent_rsvps', { p_group: ctx.group.id, p_event: id }),
   ]);
   if (!event) throw Error('This event is no longer available.');
   const organizer = event.creator_id === ctx.user.id;
@@ -343,7 +390,7 @@ export async function eventPage(ctx, id) {
       organizer && node('details', {}, node('summary', {}, 'Edit event'), eventEditor(ctx, event))),
     proposalsCard(ctx, event, organizer, proposals, votes, attendees, schedules),
     attendeesCard(ctx, event, organizer, attendees, rsvps),
-    ...dependentRsvps(ctx, event, households, dependents, dependentReplies),
+    ...dependentRsvps(ctx, event, dependents, dependentReplies, sharedReplies),
     suppliesCard(ctx, event, organizer, items, pledges),
     card('Discussion', comments.sort((a, b) => a.created_at.localeCompare(b.created_at)).map(comment =>
       node('article', { className: 'subcard' },

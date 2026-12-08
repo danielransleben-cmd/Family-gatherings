@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { eventLink, readEventLink, withoutEventLink } from '../src/event-links.mjs';
-import { plannedEventTimes } from '../src/planned-event.mjs';
+import { eventOccursOn } from '../src/events.mjs';
+import { plannerEventTiming, plannedEventTimes } from '../src/planned-event.mjs';
 
 const family = '8cd60ea7-486a-46de-b8c9-c738c478466e';
 const event = '391b02bb-d78d-47dd-b979-964932ea1086';
@@ -28,4 +29,25 @@ test('planning overnight keeps the selected date and moves the end to the next d
   });
   assert.equal(plannedEventTimes('2026-12-31', '22:00').ends_at, null);
   assert.throws(() => plannedEventTimes('2026-12-31', '', '02:00'), /start time/);
+});
+
+test('a date picked without a time is saved as an all-day event', () => {
+  assert.deepEqual(plannerEventTiming('2026-12-08', '', ''), {
+    starts_at: '2026-12-08T00:00:00.000Z', ends_at: null, all_day: true,
+  });
+  assert.deepEqual(plannerEventTiming('', '', ''), { starts_at: null, ends_at: null, all_day: false });
+  assert.throws(() => plannerEventTiming('', '18:30', ''), /Choose a date/);
+  assert.throws(() => plannerEventTiming('2026-12-08', '', '18:30'), /Choose a start time/);
+});
+
+test('the calendar shows all-day spans and local overnight events on the right days', () => {
+  const allDay = { all_day: true, starts_at: '2026-12-08T00:00:00Z', ends_at: '2026-12-10T00:00:00Z' };
+  assert.equal(eventOccursOn(allDay, '2026-12-07'), false);
+  assert.equal(eventOccursOn(allDay, '2026-12-08'), true);
+  assert.equal(eventOccursOn(allDay, '2026-12-09'), true);
+  assert.equal(eventOccursOn(allDay, '2026-12-10'), false);
+  const timed = { starts_at: new Date('2026-12-08T23:00').toISOString(), ends_at: new Date('2026-12-09T01:00').toISOString() };
+  assert.equal(eventOccursOn(timed, '2026-12-08'), true);
+  assert.equal(eventOccursOn(timed, '2026-12-09'), true);
+  assert.equal(eventOccursOn({ ...timed, status: 'cancelled' }, '2026-12-09'), false);
 });

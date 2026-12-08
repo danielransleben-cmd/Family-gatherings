@@ -1,18 +1,19 @@
-import { currentUser, login, logout, putRow, readTable, register, rpc } from './auth.mjs';
-import { plannerPage, schedulePage } from './calendar.mjs';
+import { currentUser, login, logout, putRow, readTable, register, rpc, syncRememberedSession } from './auth.mjs';
+import { schedulePage } from './calendar.mjs';
 import { eventLink, readEventLink, withoutEventLink } from './event-links.mjs';
-import { eventPage, eventsPage, plannedEventPage } from './events.mjs';
-import { familyPage } from './family.mjs';
+import { eventPage, eventsPage, eventPlannerPage } from './events.mjs';
+import { familyPage, groupSettings } from './family.mjs';
 import { button, card, field, form, node, select } from './ui.mjs';
 
 const app = document.querySelector('#app');
 const navigation = document.querySelector('#navigation');
 const header = document.querySelector('#family-picker');
 const status = document.querySelector('#global-status');
-const menu = [['events', 'Calendar'], ['schedule', 'My schedule'], ['planner', 'Find dates'], ['family', 'Family'], ['account', 'Account']];
+const menu = [['events', 'Calendar'], ['schedule', 'My schedule'], ['planner', 'Event planner'], ['family', 'Family'], ['account', 'Account']];
 let page = 'events';
 let pageInput;
 let groupId;
+const groupViews = new Map();
 let renderId = 0;
 function captureInvite() {
   const fragment = new URLSearchParams(location.hash.slice(1));
@@ -35,6 +36,12 @@ function usePageFromUrl(fallback = 'events') {
 }
 
 usePageFromUrl();
+window.addEventListener('storage', event => {
+  if (syncRememberedSession(event)) {
+    usePageFromUrl();
+    render();
+  }
+});
 window.addEventListener('popstate', () => {
   usePageFromUrl();
   render();
@@ -73,10 +80,12 @@ function signedOutPage() {
     pendingInvite && node('p', {}, 'Sign in or create an account to accept your family invitation.'),
     !pendingInvite && page === 'event' && node('p', {}, 'Sign in to open the shared event.'),
     form('Sign in', async values => {
-      await login(values.email.trim(), values.password);
+      await login(values.email.trim(), values.password, Boolean(values.remember));
       usePageFromUrl();
       await render();
-    }, fields('current-password'))),
+    }, fields('current-password'),
+    node('label', { className: 'check' },
+      node('input', { type: 'checkbox', name: 'remember' }), 'Remember me on this device'))),
   card('Create an account', form('Register', async values => {
     const user = await register(values.email.trim(), values.password);
     if (user) {
@@ -121,6 +130,7 @@ async function accountPage(user) {
 
 async function signOut() {
   groupId = undefined;
+  groupViews.clear();
   pendingInvite = '';
   sessionStorage.removeItem('fg-invite');
   try { await logout(); } catch {}
@@ -160,7 +170,7 @@ async function render({ keepContent = false } = {}) {
     } else if (group) header.append(node('p', { className: 'family-name' }, group.name));
     navigation.replaceChildren(...menu.filter(([key]) => group || key === 'account').map(([key, label]) => {
       const item = button(label, () => go(key));
-      if (page === key || (page === 'event' && key === 'events') || (page === 'new-event' && key === 'planner')) {
+      if (page === key || (page === 'event' && key === 'events')) {
         item.setAttribute('aria-current', 'page');
       }
       return item;
@@ -174,14 +184,16 @@ async function render({ keepContent = false } = {}) {
           return render();
         }),
         group && button('Open my calendar', () => go('events')))];
-    } else if (page === 'account') content = await accountPage(user);
+    } else if (!group) content = await accountPage(user);
     else {
       const roster = await rpc('family_roster', { p_group: group.id });
       const names = new Map(roster.map((member, index) => [member.user_id, member.display_name || 'Member ' + (index + 1)]));
-      const ctx = { user, group, roster, name: key => key === user.id ? 'You' : names.get(key) ?? 'Family member',
+      if (!groupViews.has(group.id)) groupViews.set(group.id, {});
+      const ctx = { user, group, roster, view: groupViews.get(group.id), name: key => key === user.id ? 'You' : names.get(key) ?? 'Family member',
         go, action, reload: () => render({ keepContent: true }) };
-      const pages = { events: eventsPage, event: eventPage, 'new-event': plannedEventPage,
-        schedule: schedulePage, planner: plannerPage, family: familyPage };
+      const pages = { events: eventsPage, event: eventPage, schedule: schedulePage,
+        planner: eventPlannerPage, family: familyPage,
+        account: async () => [...await accountPage(user), ...await groupSettings(ctx)] };
       content = await pages[page](ctx, pageInput);
     }
     if (id === renderId) {

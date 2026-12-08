@@ -335,7 +335,7 @@ dialog::backdrop { background: #132a25a6; }
     background: #fffdf8;
     box-shadow: 0 -.35rem 1.25rem #17392b0c;
   }
-  nav button { padding: .3rem .2rem; min-width: 0; font-size: .8rem; line-height: 1.2; overflow-wrap: anywhere; }
+  nav button { padding: .3rem .2rem; min-width: 0; font-size: .75rem; line-height: 1.2; overflow-wrap: normal; }
   body:has(nav:not(:empty)) main { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); }
   .weekday { font-size: .88rem; }
 }
@@ -380,21 +380,10 @@ dialog::backdrop { background: #132a25a6; }
 .availability-day[aria-current="date"] > span:first-child { text-decoration: underline; text-underline-offset: .16em; }
 .availability-day[aria-pressed="true"] { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
 .availability-day:hover { background: var(--day-background); border-color: currentColor; }
-.availability-mark { font-weight: 750; line-height: 1; }
-.availability-day .availability-mark { font-size: .75rem; }
 .availability-available { --day-background: #dfebdc; color: #244d36; }
 .availability-unavailable { --day-background: #f5ded8; color: #822f26; }
 .availability-uncertain { --day-background: #f1e8cb; color: #6e4a17; }
 .availability-day { background: var(--day-background); }
-.availability-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .35rem .75rem;
-  padding: 0;
-  list-style: none;
-  font-size: .82rem;
-}
-.availability-legend li { display: inline-flex; align-items: center; gap: .3rem; margin: 0; }
 .availability-day-details {
   min-width: 0;
   padding: .8rem;
@@ -414,3 +403,96 @@ dialog::backdrop { background: #132a25a6; }
 }
 .calendar-import-date { display: block; font-size: .85rem; }
 .calendar-import-list label { align-items: flex-start; overflow-wrap: anywhere; }
+
+:root {
+  --linen: #f8f0e2;
+  --clay-light: #f4e4dc;
+  --slate-light: #e6ecee;
+  --ochre: #8a5a21;
+  --slate: #3e5965;
+}
+body { background: linear-gradient(170deg, #e5ece4 0, #f3ebdf 23rem, #f1f3ed 57rem); }
+header { background: radial-gradient(ellipse at 90% 0, #496b58, transparent 65%), var(--evergreen); }
+nav button[aria-current] { background: #f0e2c8; border-color: #d9c59f; }
+.auth-view > section + section { background: var(--slate-light); }
+.family-calendar { padding: clamp(.7rem, 2vw, 1.4rem); background: var(--linen); border-color: #e0d4bf; }
+.family-calendar > h2 { margin-block: .2rem .5rem; }
+.family-calendar .availability-month-toolbar {
+  padding: .4rem 0 .55rem;
+  border-bottom: 1px solid #dfd0b7;
+}
+.family-calendar .availability-month-title { font: 600 clamp(1.1rem, 4.6vw, 1.55rem)/1.2 Georgia, serif; }
+.family-calendar .availability-grid {
+  margin-top: .35rem;
+  border-spacing: clamp(.15rem, .6vw, .35rem);
+}
+.family-calendar .availability-day {
+  min-height: clamp(3.05rem, 8vw, 4.2rem);
+  grid-template-rows: auto .85rem;
+  align-content: center;
+  gap: .24rem;
+  color: var(--evergreen);
+  background: #fffaf0;
+  border-color: #e9e0cf;
+  font-weight: 650;
+}
+.family-calendar .availability-day.availability-available { background: #edf2e7; }
+.family-calendar .availability-day.availability-unavailable { border-bottom: 2px solid #ac7769; }
+.family-calendar .availability-day:hover { background: #f0e6d2; }
+.family-calendar .availability-day[aria-pressed="true"] { background: #e8d8b9; border-color: #896f48; box-shadow: none; }
+.family-calendar .availability-day[aria-current="date"] > span:first-child { text-decoration-thickness: 2px; }
+.calendar-markers, .calendar-legend, .calendar-legend > span, .calendar-birthday {
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+}
+.calendar-legend { flex-wrap: wrap; gap: .2rem 1rem; margin: .25rem 0 .6rem; font-size: .78rem; color: var(--muted); }
+.calendar-conflict-key { width: .85rem; border-bottom: 2px solid #ac7769; }
+.calendar-icon {
+  display: inline-block;
+  position: relative;
+  width: .77rem;
+  height: .7rem;
+  flex: none;
+  color: var(--slate);
+}
+.calendar-icon-event { border: 1.5px solid currentColor; border-top-width: 3px; border-radius: .14rem; }
+.calendar-icon-birthday { color: var(--ochre); border-radius: .12rem; border-bottom: 5px solid currentColor; }
+.calendar-icon-birthday::before {
+  content: '';
+  position: absolute;
+  width: .18rem;
+  height: .3rem;
+  left: .295rem;
+  top: 0;
+  border-radius: .12rem .12rem 0 0;
+  background: currentColor;
+}
+.family-calendar .availability-day-details { background: var(--slate-light); border-color: #cfdbdf; padding: clamp(.65rem, 3vw, 1.2rem); }
+.calendar-day-list { margin-block: .45rem; }
+.calendar-day-list .event-row { background: #f5f8f8; }
+.calendar-birthday { border-radius: .55rem; padding: .65rem .75rem; background: #f7ead3; color: #63491f; }
+.family-calendar details { margin-bottom: .65rem; background: #f0f5f5; }
+.event-planner { border-top: 4px solid #8199a2; }
+.date-ranking { background: var(--slate-light); }
+.planner-selection:empty { display: none; }
+.rank-date { width: 100%; text-align: left; background: #f7ead3; }
+.household-budget {
+  margin-top: 1.2rem;
+  padding: clamp(.7rem, 3vw, 1.1rem);
+  background: var(--clay-light);
+  border-radius: .8rem;
+}
+.household-budget h4 { margin-top: 0; }
+.budget-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: .4rem;
+}
+.budget-totals > div { padding: .45rem .6rem; background: #fff9ef; border-radius: .5rem; }
+.budget-totals dt { font-size: .82rem; color: var(--muted); }
+.budget-totals dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (max-width: 28rem) {
+  main:has(.family-calendar) { padding-inline: .55rem; }
+  .family-calendar .availability-month-toolbar button { padding-inline: .4rem; }
+}

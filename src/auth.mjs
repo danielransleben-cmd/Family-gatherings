@@ -1,13 +1,40 @@
 export const backend = 'https://gxwyupwszbtbcgaagypf.supabase.co';
 const key = 'sb_publishable_-030BqtHa8I8y3MsO2OVdw_hi4A-BaV';
-let session;
-let refreshing;
-try { session = JSON.parse(sessionStorage.getItem('fg-auth')); } catch {}
+const sessionKey = 'fg-auth';
 
-function save(value) {
+function readSession(scope) {
+  try { return JSON.parse(window[scope].getItem(sessionKey)); }
+  catch { return null; }
+}
+
+function writeSession(scope, value) {
+  try {
+    if (value) window[scope].setItem(sessionKey, JSON.stringify(value));
+    else window[scope].removeItem(sessionKey);
+    return true;
+  } catch { return false; }
+}
+
+let session = readSession('sessionStorage');
+let remembered = !session && Boolean(readSession('localStorage'));
+session ??= readSession('localStorage');
+let refreshing;
+
+function save(value, remember = remembered) {
   session = value;
-  if (value) sessionStorage.setItem('fg-auth', JSON.stringify(value));
-  else sessionStorage.removeItem('fg-auth');
+  const wasRemembered = remembered;
+  remembered = Boolean(value) && remember && writeSession('localStorage', value);
+  if (wasRemembered && !remembered) writeSession('localStorage', null);
+  writeSession('sessionStorage', remembered ? null : value);
+}
+
+export function syncRememberedSession(event) {
+  if (event.key !== sessionKey || event.storageArea !== localStorage) return false;
+  if (session && !remembered) return false;
+  const previous = session?.user?.id;
+  session = readSession('localStorage');
+  remembered = Boolean(session);
+  return session?.user?.id !== previous;
 }
 
 async function request(path, { method = 'GET', body, token, prefer } = {}) {
@@ -39,12 +66,12 @@ export async function register(email, password) {
   const redirect = new URL('./', location.href);
   const query = new URLSearchParams({ redirect_to: redirect.href });
   const result = await request('/auth/v1/signup?' + query, { method: 'POST', body: { email, password } });
-  if (result.access_token) save(result);
+  if (result.access_token) save(result, false);
   return currentUser();
 }
 
-export async function login(email, password) {
-  save(await request('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } }));
+export async function login(email, password, remember = false) {
+  save(await request('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } }), remember);
 }
 
 export async function logout() {
@@ -58,14 +85,41 @@ export async function logout() {
 async function token() {
   if (!session) throw Error('Sign in to continue.');
   if (session.expires_at > Date.now() / 1000 + 60) return session.access_token;
-  refreshing ??= request('/auth/v1/token?grant_type=refresh_token', {
-    method: 'POST',
-    body: { refresh_token: session.refresh_token },
-  }).then(save).catch(error => {
-    if ([400, 401, 403].includes(error.status)) save(null);
-    throw error;
-  }).finally(() => { refreshing = null; });
+  const previous = session;
+  const persist = remembered;
+
+  async function refresh() {
+    if (session !== previous) return;
+    if (persist) {
+      const latest = readSession('localStorage');
+      if (!latest || latest.refresh_token !== previous.refresh_token) {
+        session = latest;
+        remembered = Boolean(latest);
+        return;
+      }
+    }
+    try {
+      const next = await request('/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST', body: { refresh_token: previous.refresh_token },
+      });
+      if (session === previous) {
+        const latest = persist ? readSession('localStorage') : previous;
+        if (latest?.refresh_token === previous.refresh_token) save(next);
+        else {
+          session = latest;
+          remembered = Boolean(latest);
+        }
+      }
+    } catch (error) {
+      if (session === previous && [400, 401, 403].includes(error.status)) save(null);
+      throw error;
+    }
+  }
+
+  refreshing ??= (persist && navigator.locks
+    ? navigator.locks.request('fg-auth-refresh', refresh) : refresh()).finally(() => { refreshing = null; });
   await refreshing;
+  if (!session || session.user.id !== previous.user.id) throw Error('Sign in to continue.');
   return session.access_token;
 }
 

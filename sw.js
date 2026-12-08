@@ -1,6 +1,6 @@
-const cacheName = 'family-gatherings-shell-13';
+const cacheName = 'family-gatherings-shell-14';
 const shell = [
-  './', './index.html', './style.css', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
+  './', './index.html', './style.css', './manifest.webmanifest', './icon.svg', './icon-house-192.png', './icon-house-512.png',
   './src/app.mjs', './src/auth.mjs', './src/calendar.mjs', './src/events.mjs', './src/event-links.mjs', './src/planned-event.mjs', './src/family.mjs',
   './src/availability-blocks.mjs', './src/availability-month.mjs', './src/holidays.mjs', './src/schedule-options.mjs', './src/ical.mjs', './src/bulk-calendar.mjs', './src/calendar-import.mjs', './src/vendor/ical-2.2.1.mjs', './src/ui.mjs', './src/scheduling.mjs', './src/shift-conflicts.mjs',
 ];

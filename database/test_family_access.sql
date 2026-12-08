@@ -47,8 +47,12 @@ begin
 
   insert into public.households (group_id, manager_id, name)
     values (family_id, owner_id, 'Synthetic household') returning id into house_id;
-  insert into public.dependents (household_id, group_id, display_name)
-    values (house_id, family_id, 'Synthetic dependent') returning id into child_id;
+  insert into public.dependents (household_id, group_id, display_name, birth_month, birth_day)
+    values (house_id, family_id, 'Synthetic dependent', 2, 29) returning id into child_id;
+  insert into public.household_budget (household_id, label, kind, monthly_cents)
+    values (house_id, 'Synthetic groceries', 'expense', 30000);
+  insert into public.member_birthdays (group_id, user_id, birth_month, birth_day)
+    values (family_id, owner_id, 1, 1);
   insert into public.dependent_rsvps values (event_id, family_id, child_id, 'yes');
   update public.dependent_rsvps set response = 'maybe' where dependent_id = child_id;
   get diagnostics affected = row_count;
@@ -143,9 +147,29 @@ begin
   delete from public.availability_blocks where group_id = family_id and user_id = guest_id;
   get diagnostics affected = row_count;
   if affected <> 1 then raise exception 'Guest cannot remove their own availability'; end if;
-  if not exists(select 1 from public.dependent_rsvps where dependent_id = child_id and response = 'maybe') then
-    raise exception 'Family guest cannot read dependent RSVP';
+  if not exists(select 1 from public.shared_dependent_rsvps(family_id, event_id) where response = 'maybe') then
+    raise exception 'Family guest cannot read a submitted dependent RSVP';
   end if;
+  if exists(select 1 from public.households where id = house_id)
+    or exists(select 1 from public.dependents where id = child_id)
+    or exists(select 1 from public.household_budget where household_id = house_id)
+    or exists(select 1 from public.member_birthdays where user_id = owner_id and group_id = family_id)
+    or exists(select 1 from public.dependent_rsvps where dependent_id = child_id)
+    or exists(select 1 from public.shared_dependent_birthdays(family_id)) then
+    raise exception 'Guest can read private household data';
+  end if;
+  begin
+    insert into public.household_members (household_id, group_id, user_id, added_by)
+      values (house_id, family_id, guest_id, owner_id);
+    raise exception 'Guest granted themselves household access';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.household_members (household_id, group_id, user_id)
+      values (house_id, family_id, owner_id);
+    raise exception 'Guest can change permissions for a household they do not own';
+  exception when foreign_key_violation then null;
+  end;
   update public.dependent_rsvps set response = 'no' where dependent_id = child_id;
   get diagnostics affected = row_count;
   if affected <> 0 then raise exception 'Guest can write another household RSVP'; end if;
@@ -156,7 +180,43 @@ begin
     if sqlerrm <> 'Not authorized' then raise; end if;
   end;
 
+  perform set_config('request.jwt.claim.sub', owner_id::text, true);
+  update public.dependents set share_birthday = true where id = child_id;
+  update public.member_birthdays set share_birthday = true where user_id = owner_id and group_id = family_id;
+  insert into public.household_members (household_id, group_id, user_id) values (house_id, family_id, guest_id);
+
+  perform set_config('request.jwt.claim.sub', guest_id::text, true);
+  if not exists(select 1 from public.households where id = house_id)
+    or not exists(select 1 from public.member_birthdays where user_id = owner_id and group_id = family_id)
+    or not exists(select 1 from public.shared_dependent_birthdays(family_id) where birth_day = 29)
+    or exists(select 1 from public.shared_dependent_rsvps(family_id, event_id)) then
+    raise exception 'Household access or birthday sharing is incorrect';
+  end if;
+  update public.household_budget set monthly_cents = 35000 where household_id = house_id;
+  get diagnostics affected = row_count;
+  if affected <> 1 then raise exception 'Co-manager cannot update the budget'; end if;
+  update public.dependents set birth_day = 28 where id = child_id;
+  get diagnostics affected = row_count;
+  if affected <> 1 then raise exception 'Co-manager cannot edit a dependent birthday'; end if;
+  update public.dependent_rsvps set response = 'yes' where dependent_id = child_id;
+  get diagnostics affected = row_count;
+  if affected <> 1 then raise exception 'Co-manager cannot RSVP for a dependent'; end if;
+
+  perform set_config('request.jwt.claim.sub', owner_id::text, true);
+  delete from public.household_members where household_id = house_id and user_id = guest_id;
+
+  perform set_config('request.jwt.claim.sub', guest_id::text, true);
+  if exists(select 1 from public.household_budget where household_id = house_id)
+    or exists(select 1 from public.dependents where id = child_id)
+    or not exists(select 1 from public.shared_dependent_birthdays(family_id) where birth_day = 28) then
+    raise exception 'Revocation affected the wrong household data';
+  end if;
+
   perform set_config('request.jwt.claim.sub', outside_id::text, true);
+  if exists(select 1 from public.shared_dependent_birthdays(family_id))
+    or exists(select 1 from public.shared_dependent_rsvps(family_id, event_id)) then
+    raise exception 'Outsider can read the family calendar or RSVP projection';
+  end if;
   begin
     perform public.join_family_group(invite);
     raise exception 'An invitation could be reused';
@@ -171,6 +231,8 @@ do $$
 begin
   if has_table_privilege('anon', 'public.events', 'select')
     or has_table_privilege('anon', 'public.dependent_rsvps', 'select')
+    or has_table_privilege('anon', 'public.household_budget', 'select')
+    or has_function_privilege('anon', 'public.shared_dependent_birthdays(uuid)', 'execute')
     or has_table_privilege('anon', 'public.availability_blocks', 'select')
     or has_function_privilege('anon', 'public.family_roster(uuid)', 'execute')
     or has_function_privilege('anon', 'public.import_calendar_events(uuid,jsonb)', 'execute')

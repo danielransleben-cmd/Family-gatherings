@@ -3,7 +3,6 @@ import { button, node } from './ui.mjs';
 const dayMs = 86400000;
 const weekdayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const labels = { available: 'Available', unavailable: 'Unavailable', uncertain: 'Needs checking' };
-const marks = { available: '✓', unavailable: '×', uncertain: '?' };
 const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const dayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone: 'UTC' });
 
@@ -30,38 +29,34 @@ export function dayState(attendees) {
   return 'uncertain';
 }
 
-function mark(state) {
-  const icon = node('span', { className: 'availability-mark' }, marks[state]);
-  icon.setAttribute('aria-hidden', 'true');
-  return icon;
-}
-
-export function availabilityMonth(today, assess, name, statusLabel, { initialDate = today, planEvent } = {}) {
+export function availabilityMonth(today, assess, name, statusLabel, {
+  initialDate = today, planEvent, entries = () => [], onSelect = () => {},
+} = {}) {
   let month = initialDate.slice(0, 7);
   let selected = initialDate;
   let days;
   const heading = node('h3', { className: 'availability-month-title' });
   heading.setAttribute('aria-live', 'polite');
   const grid = node('table', { className: 'availability-grid' });
-  grid.setAttribute('aria-label', 'Availability calendar');
+  grid.setAttribute('aria-label', 'Family calendar');
   const summary = node('div', { className: 'availability-day-details' });
   summary.setAttribute('aria-live', 'polite');
-  const legend = node('ul', { className: 'availability-legend' }, Object.keys(labels).map(state =>
-    node('li', { className: 'availability-' + state }, mark(state), labels[state])));
-
-  const selectDay = date => {
+  function selectDay(date) {
     days.get(selected)?.control.setAttribute('aria-pressed', 'false');
     selected = date;
     const day = days.get(date);
     day.control.setAttribute('aria-pressed', 'true');
+    onSelect(date);
     summary.replaceChildren(
       node('h3', {}, dayFormat.format(new Date(date + 'T00:00:00Z'))),
-      node('p', { className: 'availability-' + day.state }, mark(day.state), ' ' + labels[day.state]),
-      node('ul', { className: 'availability-attendees' }, day.attendees.map(person =>
-        node('li', {}, node('strong', {}, name(person.id)), node('span', {}, statusLabel(person))))),
-      ...(planEvent ? [button('Plan an event on this date', () => planEvent(date))] : []),
+      day.items.length ? node('ul', { className: 'event-list calendar-day-list' }, day.items.map(item => node('li', {}, item.content())))
+        : node('p', { className: 'muted' }, 'No events or birthdays.'),
+      node('details', {}, node('summary', {}, 'Family availability'),
+        node('ul', { className: 'availability-attendees' }, day.attendees.map(person =>
+          node('li', {}, node('strong', {}, name(person.id)), node('span', {}, statusLabel(person)))))),
+      ...(planEvent ? [button('Plan an event', () => planEvent(date))] : []),
     );
-  };
+  }
 
   function refresh() {
     heading.textContent = monthFormat.format(new Date(month + '-01T00:00:00Z'));
@@ -72,12 +67,22 @@ export function availabilityMonth(today, assess, name, statusLabel, { initialDat
         if (!date) return node('td');
         const attendees = assess(date);
         const state = dayState(attendees);
-        const control = button('', () => selectDay(date), { className: 'availability-day availability-' + state });
-        control.append(node('span', {}, String(Number(date.slice(-2)))), mark(state));
-        control.setAttribute('aria-label', dayFormat.format(new Date(date + 'T00:00:00Z')) + ', ' + labels[state]);
+        const items = entries(date);
+        const kinds = [...new Set(items.map(item => item.kind))];
+        const control = button('', () => {
+          selectDay(date);
+          summary.scrollIntoView({ block: 'nearest' });
+        }, { className: 'availability-day availability-' + state });
+        control.append(node('span', {}, String(Number(date.slice(-2)))),
+          node('span', { className: 'calendar-markers', ariaHidden: 'true' }, kinds.map(kind => calendarIcon(kind))));
+        const countLabel = kinds.map(kind => {
+          const count = items.filter(item => item.kind === kind).length;
+          return count + ' ' + kind + (count === 1 ? '' : 's');
+        });
+        control.setAttribute('aria-label', [dayFormat.format(new Date(date + 'T00:00:00Z')), ...countLabel, labels[state]].join(', '));
         control.setAttribute('aria-pressed', 'false');
         if (date === today) control.setAttribute('aria-current', 'date');
-        days.set(date, { control, state, attendees });
+        days.set(date, { control, attendees, items });
         return node('td', {}, control);
       })))),
     );
@@ -100,9 +105,18 @@ export function availabilityMonth(today, assess, name, statusLabel, { initialDat
             refresh();
           }),
           monthButton('›', 'Next month', () => move(1)))),
-      grid, legend, summary,
+      grid,
+      node('div', { className: 'calendar-legend' },
+        node('span', {}, calendarIcon('event'), ' Event'),
+        node('span', {}, calendarIcon('birthday'), ' Birthday'),
+        node('span', {}, node('span', { className: 'calendar-conflict-key', ariaHidden: 'true' }), ' Availability conflict')),
+      summary,
     ],
   };
+}
+
+export function calendarIcon(kind) {
+  return node('span', { className: 'calendar-icon calendar-icon-' + kind, ariaHidden: 'true' });
 }
 
 function monthButton(symbol, label, action) {
