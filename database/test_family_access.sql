@@ -13,6 +13,8 @@ declare
   outside_id constant uuid := '14a861ce-495e-4aab-a496-0a5abb62f003';
   family_id uuid;
   event_id uuid;
+  house_id uuid;
+  child_id uuid;
   invite text;
   affected integer;
 begin
@@ -36,11 +38,21 @@ begin
   insert into public.events(group_id, creator_id, title)
     values (family_id, owner_id, 'Synthetic event') returning id into event_id;
 
+  insert into public.households (group_id, manager_id, name)
+    values (family_id, owner_id, 'Synthetic household') returning id into house_id;
+  insert into public.dependents (household_id, group_id, display_name)
+    values (house_id, family_id, 'Synthetic dependent') returning id into child_id;
+  insert into public.dependent_rsvps values (event_id, family_id, child_id, 'yes');
+  update public.dependent_rsvps set response = 'maybe' where dependent_id = child_id;
+  get diagnostics affected = row_count;
+  if affected <> 1 then raise exception 'Manager cannot update their dependent RSVP'; end if;
+
   perform set_config('request.jwt.claim.sub', outside_id::text, true);
   if exists(select 1 from public.family_roster(family_id))
     or exists(select 1 from public.events where id = event_id)
     or exists(select 1 from public.work_schedules where group_id = family_id)
-    or exists(select 1 from public.rotation_shifts where group_id = family_id) then
+    or exists(select 1 from public.rotation_shifts where group_id = family_id)
+    or exists(select 1 from public.dependent_rsvps where dependent_id = child_id) then
     raise exception 'Outsider can read family data';
   end if;
   begin
@@ -68,6 +80,12 @@ begin
     raise exception 'Guest can impersonate a family member';
   exception when insufficient_privilege then null;
   end;
+  if not exists(select 1 from public.dependent_rsvps where dependent_id = child_id and response = 'maybe') then
+    raise exception 'Family guest cannot read dependent RSVP';
+  end if;
+  update public.dependent_rsvps set response = 'no' where dependent_id = child_id;
+  get diagnostics affected = row_count;
+  if affected <> 0 then raise exception 'Guest can write another household RSVP'; end if;
   begin
     perform public.create_family_invite(family_id);
     raise exception 'Guest can issue an owner invitation';
@@ -89,6 +107,7 @@ reset role;
 do $$
 begin
   if has_table_privilege('anon', 'public.events', 'select')
+    or has_table_privilege('anon', 'public.dependent_rsvps', 'select')
     or has_function_privilege('anon', 'public.family_roster(uuid)', 'execute')
     or has_table_privilege('authenticated', 'private.family_invites', 'select') then
     raise exception 'Unexpected anonymous or invitation storage access';

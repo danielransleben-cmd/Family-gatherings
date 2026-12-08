@@ -8,7 +8,7 @@ An installable family calendar and work-rotation planner. The app shell is stati
 - Save work rotations with timed and overnight shifts, tentative overtime, date exceptions, and employer holidays. Rank possible dates using the availability of required and optional guests.
 - Create events, propose times, vote, confirm a time, RSVP, discuss plans, pledge food or supplies, and download confirmed events to a calendar.
 - Import individual events from an .ics file with a review step. The file is read on the device. Assigned confirmed events awaiting your RSVP appear at the top of the calendar.
-- Share month/day birthdays and manage household dependents.
+- Share month/day birthdays and manage household dependents. Household managers can RSVP for dependents.
 - Install the app shell from a supported browser. The service worker caches static application files only. The app needs a connection to read or change family records.
 
 ## Run and verify
@@ -22,7 +22,7 @@ python3 -m http.server 8000
 
 Open `http://localhost:8000/`. The static app points to the existing Supabase project. Keep production family records and all privileged keys out of this public repository. The configured Supabase publishable key identifies the project and is intended for client-side use. Database roles, row-level security, and authenticated family membership enforce record access.
 
-The applied SQL changes are in `database/`. Apply the schema files in this order for a clean project: initial private scheduling, private group invites, event planning, event participation, item sign-ups, households and birthdays, advanced schedule storage, and family app integration. Run `database/test_family_access.sql` through a database owner session to verify family isolation. It creates synthetic fixtures in a transaction and rolls them back. It checks outsider and anonymous access, invite reuse, owner-only actions, member RSVPs, and atomic rotation saves.
+The applied SQL changes are in `database/`. Apply the schema files in this order for a clean project: initial private scheduling, private group invites, event planning, event participation, item sign-ups, households and birthdays, advanced schedule storage, family app integration, and dependent RSVPs. Run `database/test_family_access.sql` through a database owner session to verify family isolation. It creates synthetic fixtures in a transaction and rolls them back. It checks outsider and anonymous access, invite reuse, owner-only actions, member RSVPs, and atomic rotation saves.
 
 ## Production rollout
 
@@ -38,5 +38,5 @@ At this checkpoint, Supabase migrations and the rollback-only family access test
 
 - Verify real-account enrollment and configure password recovery after choosing the zero-cost confirmation delivery path.
 - Add a schedule screenshot import preview, bulk or recurring calendar import options if needed, and notification preferences and delivery outside the app.
-- Add shared adult household management and dependent RSVPs.
+- Add shared adult household management.
 - Continue member access management, database policy regressions, small-device and iOS checks, and performance improvements. Bump the service worker cache version whenever the cached asset list or offline shell changes.

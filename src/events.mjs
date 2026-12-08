@@ -189,6 +189,29 @@ function attendeesCard(ctx, event, organizer, attendees, rsvps) {
     select('Attendance', 'required', [['false', 'Optional'], ['true', 'Required']])));
 }
 
+function dependentRsvps(ctx, event, households, dependents, rsvps) {
+  const ownHouseholds = new Set(households.filter(house => house.manager_id === ctx.user.id).map(house => house.id));
+  const entries = dependents.filter(dependent =>
+    ownHouseholds.has(dependent.household_id) || rsvps.some(reply => reply.dependent_id === dependent.id));
+  if (!entries.length) return [];
+  return [card('Household RSVPs', entries.map(dependent => {
+    const response = rsvps.find(reply => reply.dependent_id === dependent.id)?.response;
+    const key = { event_id: event.id, dependent_id: dependent.id };
+    const label = responses.find(([value]) => value === response)?.[1] ?? 'Awaiting RSVP';
+    const manager = ownHouseholds.has(dependent.household_id);
+    return node('article', { className: 'subcard' },
+      node('h3', {}, dependent.display_name), node('p', { className: 'muted' }, label),
+      manager && event.status !== 'cancelled' && form('Save household RSVP', async values => {
+        await putRow('dependent_rsvps', key, { response: values.response }, { group_id: ctx.group.id });
+        await ctx.reload();
+      }, select('RSVP for ' + dependent.display_name, 'response', responses, response ?? 'yes')),
+      manager && response && button('Clear RSVP', ctx.action(async () => {
+        await deleteRow('dependent_rsvps', key);
+        await ctx.reload();
+      })));
+  }))];
+}
+
 function suppliesCard(ctx, event, organizer, items, pledges) {
   const eventKey = { group_id: ctx.group.id, event_id: event.id };
   const active = event.status !== 'cancelled';
@@ -230,11 +253,13 @@ function suppliesCard(ctx, event, organizer, items, pledges) {
 
 export async function eventPage(ctx, id) {
   const eventKey = { group_id: ctx.group.id, event_id: id };
-  const [[event], proposals, attendees, rsvps, comments, items, votes, pledges, schedules] = await Promise.all([
+  const [[event], proposals, attendees, rsvps, comments, items, votes, pledges, schedules, households, dependents, dependentReplies] = await Promise.all([
     readTable('events', { id, group_id: ctx.group.id }),
     ...['event_proposals', 'event_attendees', 'event_rsvps', 'event_comments', 'event_items'].map(table => readTable(table, eventKey)),
     readTable('proposal_votes', { group_id: ctx.group.id }), readTable('item_signups', { group_id: ctx.group.id }),
     sharedSchedules(ctx.group.id),
+    readTable('households', { group_id: ctx.group.id }), readTable('dependents', { group_id: ctx.group.id }),
+    readTable('dependent_rsvps', eventKey),
   ]);
   if (!event) throw Error('This event is no longer available.');
   const organizer = event.creator_id === ctx.user.id;
@@ -248,6 +273,7 @@ export async function eventPage(ctx, id) {
       organizer && node('details', {}, node('summary', {}, 'Edit event'), eventEditor(ctx, event))),
     proposalsCard(ctx, event, organizer, proposals, votes, attendees, schedules),
     attendeesCard(ctx, event, organizer, attendees, rsvps),
+    ...dependentRsvps(ctx, event, households, dependents, dependentReplies),
     suppliesCard(ctx, event, organizer, items, pledges),
     card('Discussion', comments.sort((a, b) => a.created_at.localeCompare(b.created_at)).map(comment =>
       node('article', { className: 'subcard' },
