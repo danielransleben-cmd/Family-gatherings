@@ -7,3 +7,6 @@ Local-only mobile web prototype: home, recurring schedule editor and date planne
 
 ## Pending
 Secure database schema and authentication, shared schedules, events, households, invitations, overnight and partial-day availability, notifications, offline/install compatibility testing and deployment. Do not enter sensitive data into the prototype on shared devices.
+
+## Database milestone
+Initial profiles, groups, memberships, rotations and overrides migration applied. RLS and explicit grants configured. Group creation and invitation enrollment intentionally not yet exposed to clients. End-to-end authorization tests and frontend authentication remain pending.
