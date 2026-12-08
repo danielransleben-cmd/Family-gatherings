@@ -13,14 +13,25 @@ let page = 'events';
 let eventId;
 let groupId;
 let renderId = 0;
-const fragment = new URLSearchParams(location.hash.slice(1));
-const invited = fragment.get('invite');
-if (/^[0-9a-f]{64}$/.test(invited ?? '')) sessionStorage.setItem('fg-invite', invited);
-let pendingInvite = sessionStorage.getItem('fg-invite') ?? '';
-if (invited || fragment.has('access_token') || fragment.has('error_code')) {
-  history.replaceState(null, '', location.pathname + location.search);
+function captureInvite() {
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  const invited = fragment.get('invite');
+  if (invited || fragment.has('access_token') || fragment.has('error_code')) {
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  if (!/^[0-9a-f]{64}$/.test(invited ?? '')) return '';
+  sessionStorage.setItem('fg-invite', invited);
+  return invited;
 }
+
+let pendingInvite = captureInvite() || sessionStorage.getItem('fg-invite') || '';
 if (pendingInvite) page = 'account';
+window.addEventListener('hashchange', () => {
+  const invited = captureInvite();
+  if (!invited) return;
+  pendingInvite = invited;
+  go('account');
+});
 
 function go(destination, id) {
   page = destination;

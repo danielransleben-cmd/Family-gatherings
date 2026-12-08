@@ -3,7 +3,8 @@ begin;
 insert into auth.users (id) values
   ('14a861ce-495e-4aab-a496-0a5abb62f001'),
   ('14a861ce-495e-4aab-a496-0a5abb62f002'),
-  ('14a861ce-495e-4aab-a496-0a5abb62f003');
+  ('14a861ce-495e-4aab-a496-0a5abb62f003'),
+  ('14a861ce-495e-4aab-a496-0a5abb62f004');
 
 set local role authenticated;
 do $$
@@ -162,9 +163,91 @@ begin
     or has_table_privilege('anon', 'public.availability_blocks', 'select')
     or has_function_privilege('anon', 'public.family_roster(uuid)', 'execute')
     or has_function_privilege('anon', 'public.import_calendar_events(uuid,jsonb)', 'execute')
-    or has_table_privilege('authenticated', 'private.family_invites', 'select') then
+    or has_table_privilege('authenticated', 'private.family_invites', 'select')
+    or has_function_privilege('anon', 'public.manage_family_group_link(uuid,text)', 'execute')
+    or has_table_privilege('authenticated', 'private.family_group_links', 'select') then
     raise exception 'Unexpected anonymous or invitation storage access';
   end if;
+end
+$$;
+set local role authenticated;
+do $$
+declare
+  owner_id constant uuid := '14a861ce-495e-4aab-a496-0a5abb62f001';
+  guest_one constant uuid := '14a861ce-495e-4aab-a496-0a5abb62f003';
+  guest_two constant uuid := '14a861ce-495e-4aab-a496-0a5abb62f004';
+  family_id uuid;
+  link jsonb;
+  first_token text;
+  replacement text;
+begin
+  perform set_config('request.jwt.claim.sub', owner_id::text, true);
+  family_id := public.create_family_group('Shared invite fixture');
+  link := public.manage_family_group_link(family_id, 'create');
+  first_token := link->>'token';
+  if first_token is null or char_length(first_token) <> 64 or
+    (link->>'expires_at')::timestamptz is distinct from now() + interval '7 days' then
+    raise exception 'Group invite had an unexpected token or expiry';
+  end if;
+  link := public.manage_family_group_link(family_id, 'status');
+  if link->>'token' is not null or link->>'expires_at' is null then
+    raise exception 'Status should show expiry without returning the invitation secret';
+  end if;
+  begin
+    perform public.manage_family_group_link(family_id, 'create');
+    raise exception 'Create replaced an already active link';
+  exception when raise_exception then
+    if sqlerrm <> 'A group link is already active. Reopen Family to manage it.' then raise; end if;
+  end;
+
+  perform set_config('request.jwt.claim.sub', guest_one::text, true);
+  if public.join_family_group(first_token) <> family_id then raise exception 'First guest could not join'; end if;
+  perform set_config('request.jwt.claim.sub', guest_two::text, true);
+  if public.join_family_group(first_token) <> family_id then raise exception 'Second guest could not use the same link'; end if;
+  if public.join_family_group(first_token) <> family_id then raise exception 'Repeating acceptance should be harmless'; end if;
+  if (select count(*) from public.family_roster(family_id)) <> 3 then raise exception 'Expected exactly three members'; end if;
+  begin
+    perform public.manage_family_group_link(family_id, 'revoke');
+    raise exception 'A guest could revoke an owner link';
+  exception when insufficient_privilege then null;
+  end;
+
+  perform set_config('request.jwt.claim.sub', owner_id::text, true);
+  replacement := public.manage_family_group_link(family_id, 'replace')->>'token';
+  begin
+    perform public.join_family_group(first_token);
+    raise exception 'A replaced group link still worked';
+  exception when raise_exception then
+    if sqlerrm <> 'Invalid or expired invitation' then raise; end if;
+  end;
+  perform public.manage_family_group_link(family_id, 'revoke');
+  begin
+    perform public.join_family_group(replacement);
+    raise exception 'A revoked group link still worked';
+  exception when raise_exception then
+    if sqlerrm <> 'Invalid or expired invitation' then raise; end if;
+  end;
+  if (select count(*) from public.family_roster(family_id)) <> 3 then
+    raise exception 'Revocation removed existing members';
+  end if;
+  replacement := public.manage_family_group_link(family_id, 'create')->>'token';
+  perform set_config('test.shared_family_id', family_id::text, true);
+  perform set_config('test.shared_token', replacement, true);
+end
+$$;
+
+reset role;
+update private.family_group_links set expires_at = now() - interval '1 second'
+  where group_id = current_setting('test.shared_family_id')::uuid;
+set local role authenticated;
+do $$
+begin
+  begin
+    perform public.join_family_group(current_setting('test.shared_token'));
+    raise exception 'An expired group link still worked';
+  exception when raise_exception then
+    if sqlerrm <> 'Invalid or expired invitation' then raise; end if;
+  end;
 end
 $$;
 rollback;

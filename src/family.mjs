@@ -1,5 +1,5 @@
 import { deleteRow, insertRow, putRow, readTable, rpc } from './auth.mjs';
-import { button, card, field, form, node } from './ui.mjs';
+import { button, card, dateLabel, field, form, node } from './ui.mjs';
 
 function birthdayFields(existing) {
   return node('div', { className: 'form-grid' },
@@ -20,6 +20,65 @@ function labelDate(row) {
     .format(new Date(Date.UTC(2000, row.birth_month - 1, row.birth_day)));
 }
 
+function inviteShare(code, label, copyLabel) {
+  const link = new URL('./', location.href);
+  link.hash = 'invite=' + code;
+  const status = node('p', { className: 'message' });
+  status.setAttribute('role', 'status');
+  return [
+    field(label, 'invitation-link', { value: link.href, readOnly: true }),
+    button(copyLabel, async () => {
+      try {
+        await navigator.clipboard.writeText(link.href);
+        status.textContent = 'Copied.';
+      } catch { status.textContent = 'Select the invitation link above to copy it.'; }
+    }),
+    status,
+  ];
+}
+
+function invitationsCard(ctx, initial) {
+  const single = node('div');
+  const shared = node('div');
+  const message = node('p', { className: 'message' });
+  message.setAttribute('role', 'status');
+  const manage = action => rpc('manage_family_group_link', { p_group: ctx.group.id, p_action: action });
+  function showGroupLink(state) {
+    const active = Boolean(state.expires_at);
+    const generate = button(active ? 'Replace group link' : 'Create group link', ctx.action(async () => {
+      if (active && !window.confirm('Replace this group link? The old link will stop working.')) return;
+      showGroupLink(await manage(active ? 'replace' : 'create'));
+      message.textContent = active ? 'New group link created.' : 'Group link created.';
+    }), { className: 'primary' });
+    const revoke = active && button('Revoke group link', ctx.action(async () => {
+      if (!window.confirm('Revoke this group link? People who already joined will keep their access.')) return;
+      showGroupLink(await manage('revoke'));
+      message.textContent = 'Group link revoked.';
+    }));
+    shared.replaceChildren(
+      node('p', { className: 'muted' }, active
+        ? 'Active until ' + dateLabel(state.expires_at) + '.'
+        : 'Create one link for your family group chat. It expires after seven days.'),
+      ...(state.token ? inviteShare(state.token, 'Group invitation link', 'Copy group link') : []),
+      node('div', { className: 'actions' }, generate, revoke),
+    );
+  }
+  if (initial) showGroupLink(initial);
+  else shared.append(button('Load group link status', ctx.action(async () => {
+    showGroupLink(await manage('status'));
+  })));
+  return card('Invitations',
+    node('h3', {}, 'Group link'),
+    node('p', {}, 'Anyone with this link can sign in and join. Share it in a private family chat.'),
+    shared, message,
+    node('details', {}, node('summary', {}, 'One-time invite'),
+      node('p', { className: 'muted' }, 'This link works once and expires after seven days.'),
+      button('Create invitation code', ctx.action(async () => {
+        const code = await rpc('create_family_invite', { p_group: ctx.group.id });
+        single.replaceChildren(...inviteShare(code, 'Invitation link', 'Copy invitation link'));
+      })), single));
+}
+
 export async function familyPage(ctx) {
   const filters = { group_id: ctx.group.id };
   const [households, dependents, birthdays] = await Promise.all(
@@ -29,24 +88,13 @@ export async function familyPage(ctx) {
   const own = birthdays.find(entry => entry.user_id === ctx.user.id);
   const visibleBirthdays = [...birthdays.map(row => ({ ...row, name: ctx.name(row.user_id) })),
     ...dependents.filter(row => row.birth_month).map(row => ({ ...row, name: row.display_name }))];
-  const invite = node('div');
+  const owner = ctx.group.owner_id === ctx.user.id;
+  const linkStatus = owner
+    ? await rpc('manage_family_group_link', { p_group: ctx.group.id, p_action: 'status' }).catch(() => null)
+    : null;
   return [
-    card(ctx.group.name, node('ul', {}, ctx.roster.map(member => node('li', {}, ctx.name(member.user_id)))),
-      ctx.group.owner_id === ctx.user.id && button('Create invitation code', ctx.action(async () => {
-        const code = await rpc('create_family_invite', { p_group: ctx.group.id });
-        const link = new URL('./', location.href);
-        link.hash = 'invite=' + code;
-        const status = node('p', { className: 'message' });
-        status.setAttribute('role', 'status');
-        invite.replaceChildren(node('p', {}, 'Share this link privately. It works once and expires in seven days.'),
-          field('Invitation link', 'invitation-link', { value: link.href, readOnly: true }),
-          button('Copy invitation link', async () => {
-            try {
-              await navigator.clipboard.writeText(link.href);
-              status.textContent = 'Copied.';
-            } catch { status.textContent = 'Select the invitation link above to copy it.'; }
-          }), status);
-      })), invite),
+    card(ctx.group.name, node('ul', {}, ctx.roster.map(member => node('li', {}, ctx.name(member.user_id))))),
+    owner && invitationsCard(ctx, linkStatus),
     card('Birthdays',
       visibleBirthdays.length ? node('ul', {}, visibleBirthdays.sort((a, b) => a.birth_month - b.birth_month || a.birth_day - b.birth_day)
         .map(row => node('li', {}, labelDate(row) + ' · ' + row.name))) : node('p', {}, 'No birthdays shared yet.'),

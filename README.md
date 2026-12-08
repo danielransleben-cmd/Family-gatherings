@@ -4,7 +4,7 @@ An installable family calendar and work-rotation planner. The app shell is stati
 
 ## What works in the app
 
-- Sign in, create family groups, and join through a single-use invitation that expires after seven days.
+- Sign in, create family groups, and join through either a single-use invite or a reusable group-chat link. Both expire after seven days. Family owners can replace or revoke a group link without removing existing members.
 - Save work rotations with timed and overnight shifts, tentative overtime, date exceptions, and employer holidays. Browse all-day availability in a month view, tap a day for attendance details, or rank dates for specific hours.
 - Block single dates, date ranges, or selected weekends each month. Kids-away entries are separate from adult availability and can be included in planner searches.
 - Create events, propose times, vote, confirm a time, RSVP, discuss plans, pledge food or supplies, and download confirmed events to a calendar.
@@ -23,7 +23,7 @@ python3 -m http.server 8000
 
 Open `http://localhost:8000/`. The static app points to the existing Supabase project. Keep production family records and all privileged keys out of this public repository. The configured Supabase publishable key identifies the project and is intended for client-side use. Database roles, row-level security, and authenticated family membership enforce record access. Reenter any rotation from the original local-only prototype under the correct account and family.
 
-The applied SQL changes are in `database/`. Apply the schema files in this order for a clean project: initial private scheduling, private group invites, event planning, event participation, item sign-ups, households and birthdays, advanced schedule storage, family app integration, dependent RSVPs, availability blocks, and calendar import. Run `database/test_family_access.sql` through a database owner session to verify family isolation. It creates synthetic fixtures in a transaction and rolls them back. It checks outsider and anonymous access, invite reuse, owner-only actions, member RSVPs, atomic rotation saves, ownership of availability blocks, and duplicate-safe calendar imports.
+The applied SQL changes are in `database/`. Apply the schema files in this order for a clean project: initial private scheduling, private group invites, event planning, event participation, item sign-ups, households and birthdays, advanced schedule storage, family app integration, dependent RSVPs, availability blocks, calendar import, and shared family invites. Run `database/test_family_access.sql` through a database owner session to verify family isolation. It creates synthetic fixtures in a transaction and rolls them back. It checks outsider and anonymous access, single-use invites, reusable invite acceptance, revocation and expiry, owner-only actions, member RSVPs, atomic rotation saves, ownership of availability blocks, and duplicate-safe calendar imports.
 
 ## Production rollout
 
