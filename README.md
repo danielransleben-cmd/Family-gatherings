@@ -25,3 +25,6 @@ Organizers can define food, drink and supply needs; members can pledge quantitie
 
 ## Household milestone
 Household managers can maintain dependent names and optional month/day birthdays. Members can share their own month/day birthdays within a group. Birth years are deliberately not stored. Multiple adult household membership, dependent RSVPs, UI and behavioral tests remain pending.
+
+## Timed scheduling milestone
+Added local wall-clock shift conflict evaluation, overnight carryover and holiday/override precedence with regression tests. Shift persistence, time zone conversion, UI and test execution verification pending.
