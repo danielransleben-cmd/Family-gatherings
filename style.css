@@ -406,7 +406,6 @@ dialog::backdrop { background: #132a25a6; }
 
 :root {
   --linen: #f8f0e2;
-  --clay-light: #f4e4dc;
   --slate-light: #e6ecee;
   --ochre: #8a5a21;
   --calendar-conflict: #a63135;
@@ -505,21 +504,6 @@ nav button[aria-current] { background: #f0e2c8; border-color: #d9c59f; }
 .date-ranking { background: var(--slate-light); }
 .planner-selection:empty { display: none; }
 .rank-date { width: 100%; text-align: left; background: #f7ead3; }
-.household-budget {
-  margin-top: 1.2rem;
-  padding: clamp(.7rem, 3vw, 1.1rem);
-  background: var(--clay-light);
-  border-radius: .8rem;
-}
-.household-budget h4 { margin-top: 0; }
-.budget-totals {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
-  gap: .4rem;
-}
-.budget-totals > div { padding: .45rem .6rem; background: #fff9ef; border-radius: .5rem; }
-.budget-totals dt { font-size: .82rem; color: var(--muted); }
-.budget-totals dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (max-width: 28rem) {
   main:has(.family-calendar) { padding-inline: .55rem; }
   .family-calendar .availability-month-toolbar button { padding-inline: .4rem; }

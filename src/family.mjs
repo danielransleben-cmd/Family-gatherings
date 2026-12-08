@@ -96,40 +96,7 @@ function householdDetails(ctx, key, label, ...content) {
   return details;
 }
 
-const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-
-function budgetEditor(ctx, household, rows) {
-  const total = kind => rows.filter(row => row.kind === kind).reduce((sum, row) => sum + row.monthly_cents, 0);
-  const income = total('income');
-  const expenses = total('expense');
-  const totals = node('dl', { className: 'budget-totals' }, [
-    ['Monthly income', income], ['Planned expenses', expenses], ['Left to budget', income - expenses],
-  ].map(([label, amount]) => node('div', {}, node('dt', {}, label), node('dd', {}, money.format(amount / 100)))));
-  const editor = row => form(row ? 'Save budget item' : 'Add budget item', async values => {
-    const changes = { label: values.label.trim(), kind: values.kind, monthly_cents: Math.round(Number(values.amount) * 100) };
-    if (!changes.label) throw Error('Enter a name for this budget item.');
-    if (row) await updateRow('household_budget', { id: row.id }, changes);
-    else await insertRow('household_budget', { household_id: household.id, ...changes });
-    await ctx.reload();
-  }, node('div', { className: 'form-grid' },
-    field('Name', 'label', { required: true, maxLength: 100, value: row?.label ?? '' }),
-    select('Type', 'kind', [['expense', 'Expense'], ['income', 'Income']], row?.kind ?? 'expense'),
-    field('Monthly amount ($)', 'amount', {
-      type: 'number', min: '.01', max: 1000000, step: '.01', required: true,
-      value: row ? (row.monthly_cents / 100).toFixed(2) : '',
-    })));
-  return node('div', { className: 'household-budget' }, node('h4', {}, 'Monthly budget'), totals,
-    rows.sort((a, b) => a.kind.localeCompare(b.kind) || a.label.localeCompare(b.label)).map(row =>
-      householdDetails(ctx, 'budget-' + row.id, row.label + ' · ' + money.format(row.monthly_cents / 100),
-        editor(row), button('Remove budget item', ctx.action(async () => {
-          if (!window.confirm('Remove this budget item?')) return;
-          await deleteRow('household_budget', { id: row.id });
-          await ctx.reload();
-        })))),
-    householdDetails(ctx, 'add-budget-' + household.id, 'Add a budget item', editor()));
-}
-
-function privateHousehold(ctx, household, members, dependents, budget) {
+function privateHousehold(ctx, household, members, dependents) {
   const owner = household.manager_id === ctx.user.id;
   const added = members.filter(row => row.household_id === household.id);
   const available = ctx.roster.filter(row =>
@@ -153,7 +120,7 @@ function privateHousehold(ctx, household, members, dependents, budget) {
         await ctx.reload();
       }, field('Name', 'name', { required: true, maxLength: 100 }))),
     owner && householdDetails(ctx, 'access-' + household.id, 'Share household with another account',
-      node('p', { className: 'muted' }, 'Choose someone who already joined this family group. They’ll be able to edit the household, manage dependent RSVPs, and see the budget.'),
+      node('p', { className: 'muted' }, 'Choose someone who already joined this family group. They’ll be able to edit household records and manage dependent RSVPs.'),
       available.length ? form('Grant household access', async values => {
         await insertRow('household_members', { ...householdKey, user_id: values.account });
         await ctx.reload();
@@ -178,16 +145,15 @@ function privateHousehold(ctx, household, members, dependents, budget) {
           if (!window.confirm('Remove this dependent and their RSVPs from the household?')) return;
           await deleteRow('dependents', { id: person.id });
           await ctx.reload();
-        }))))),
-    budgetEditor(ctx, household, budget));
+        }))))));
 }
 
 export async function familyPage(ctx) {
   const filters = { group_id: ctx.group.id };
   const key = { ...filters, user_id: ctx.user.id };
-  const [households, dependents, members, birthdays, budgets] = await Promise.all([
+  const [households, dependents, members, birthdays] = await Promise.all([
     readTable('households', filters), readTable('dependents', filters), readTable('household_members', filters),
-    readTable('member_birthdays', key), readTable('household_budget'),
+    readTable('member_birthdays', key),
   ]);
   const [own] = birthdays;
   function birthdayEditor(person, title, save, remove) {
@@ -208,8 +174,7 @@ export async function familyPage(ctx) {
 
   return [
     ...households.map(household => privateHousehold(ctx, household, members,
-      dependents.filter(row => row.household_id === household.id),
-      budgets.filter(row => row.household_id === household.id))),
+      dependents.filter(row => row.household_id === household.id))),
     card('Birthdays',
       birthdayEditor(own, 'My birthday', values => putRow('member_birthdays', key, values),
         () => deleteRow('member_birthdays', key)),

@@ -1,4 +1,4 @@
-const cacheName = 'family-gatherings-shell-17';
+const cacheName = 'family-gatherings-shell-18';
 const shell = [
   './', './index.html', './style.css', './manifest.webmanifest', './icon.svg', './icon-house-192.png', './icon-house-512.png',
   './src/app.mjs', './src/alerts.mjs', './src/auth.mjs', './src/calendar.mjs', './src/events.mjs', './src/event-links.mjs', './src/planned-event.mjs', './src/family.mjs',
