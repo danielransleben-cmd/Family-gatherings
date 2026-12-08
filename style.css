@@ -409,6 +409,8 @@ dialog::backdrop { background: #132a25a6; }
   --clay-light: #f4e4dc;
   --slate-light: #e6ecee;
   --ochre: #8a5a21;
+  --calendar-conflict: #a63135;
+  --calendar-conflict-thickness: .375rem;
   --slate: #3e5965;
 }
 body { background: linear-gradient(170deg, #e5ece4 0, #f3ebdf 23rem, #f1f3ed 57rem); }
@@ -437,7 +439,15 @@ nav button[aria-current] { background: #f0e2c8; border-color: #d9c59f; }
   font-weight: 650;
 }
 .family-calendar .availability-day.availability-available { background: #edf2e7; }
-.family-calendar .availability-day.availability-unavailable { border-bottom: 2px solid #ac7769; }
+.family-calendar .availability-day.availability-unavailable { position: relative; }
+.family-calendar .availability-day.availability-unavailable::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  border-bottom: var(--calendar-conflict-thickness) solid var(--calendar-conflict);
+  border-radius: 0 0 .35rem .35rem;
+  pointer-events: none;
+}
 .family-calendar .availability-day:hover { background: #f0e6d2; }
 .family-calendar .availability-day[aria-pressed="true"] { background: #e8d8b9; border-color: #896f48; box-shadow: none; }
 .family-calendar .availability-day[aria-current="date"] > span:first-child { text-decoration-thickness: 2px; }
@@ -447,7 +457,11 @@ nav button[aria-current] { background: #f0e2c8; border-color: #d9c59f; }
   gap: .3rem;
 }
 .calendar-legend { flex-wrap: wrap; gap: .2rem 1rem; margin: .25rem 0 .6rem; font-size: .78rem; color: var(--muted); }
-.calendar-conflict-key { width: .85rem; border-bottom: 2px solid #ac7769; }
+.calendar-conflict-key {
+  width: .85rem;
+  border-bottom: var(--calendar-conflict-thickness) solid var(--calendar-conflict);
+  border-radius: .12rem;
+}
 .calendar-icon {
   display: inline-block;
   position: relative;
