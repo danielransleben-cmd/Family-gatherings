@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#24463b">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#19392e">
   <meta name="color-scheme" content="light">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://gxwyupwszbtbcgaagypf.supabase.co; base-uri 'none'; object-src 'none'; form-action 'none'">
@@ -16,12 +16,23 @@
 <body>
   <header>
     <div class="header-content">
-      <h1>Family Gatherings</h1>
+      <div class="brand">
+        <img class="brand-mark" src="./icon-192.png" width="44" height="44" alt="">
+        <h1>Family Gatherings</h1>
+      </div>
+      <button id="install" class="install-button" type="button" hidden>
+        <span class="install-icon" aria-hidden="true"></span>Install app
+      </button>
       <div id="family-picker"></div>
-      <button id="install" type="button" hidden>Install app</button>
     </div>
   </header>
   <nav id="navigation" aria-label="Family Gatherings"></nav>
+  <dialog id="install-help" aria-labelledby="install-title">
+    <h2 id="install-title">Install Family Gatherings</h2>
+    <p><strong>Android or desktop Chrome:</strong> Open the browser menu and look for <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
+    <p><strong>iPhone or iPad:</strong> Open the app in Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</p>
+    <button id="close-install-help" class="primary" type="button" autofocus>Got it</button>
+  </dialog>
   <p id="global-status" role="alert"></p>
   <main id="app"><p>Loading…</p><noscript>Enable JavaScript to use Family Gatherings.</noscript></main>
   <script type="module" src="./src/app.mjs"></script>

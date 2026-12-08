@@ -92,6 +92,11 @@ function importCalendar(ctx) {
     node('label', {}, 'Calendar file', input), status, preview);
 }
 
+function eventStatus(status) {
+  const label = eventStatuses.find(([value]) => value === status)?.[1] ?? status;
+  return node('span', { className: 'event-status status-' + status }, label);
+}
+
 export async function eventsPage(ctx) {
   const group = { group_id: ctx.group.id };
   const [events, assignments, replies] = await Promise.all([
@@ -107,12 +112,18 @@ export async function eventsPage(ctx) {
   const assigned = new Set(assignments.map(row => row.event_id));
   const replied = new Set(replies.map(row => row.event_id));
   const awaitingRsvp = upcoming.filter(event => event.status === 'confirmed' && assigned.has(event.id) && !replied.has(event.id));
-  const list = items => node('ul', { className: 'event-list' }, items.map(event =>
-    node('li', {}, button(event.title, () => ctx.go('event', event.id), { className: 'text-button' }),
-      node('div', { className: 'muted' }, dateRange(event) + ' · ' + event.status))));
+  const list = items => node('ul', { className: 'event-list' }, items.map(event => {
+    const row = button(event.title, () => ctx.go('event', event.id), { className: 'event-row' });
+    row.replaceChildren(
+      node('span', { className: 'event-info' }, node('strong', {}, event.title),
+        node('span', { className: 'muted' }, dateRange(event))),
+      eventStatus(event.status),
+    );
+    return node('li', {}, row);
+  }));
   return [
     ...(awaitingRsvp.length ? [card('Awaiting your RSVP', list(awaitingRsvp))] : []),
-    card('Family calendar', upcoming.length ? list(upcoming) : node('p', {}, 'No upcoming events. Create one below.'),
+    card('Family calendar', upcoming.length ? list(upcoming) : node('p', { className: 'empty-state' }, 'No upcoming events. Create one below.'),
       archive.length > 0 && node('details', {}, node('summary', {}, 'Past and cancelled events'), list(archive))),
     card('New event', eventEditor(ctx), importCalendar(ctx)),
   ];
@@ -266,7 +277,7 @@ export async function eventPage(ctx, id) {
   return [
     button('Back to calendar', () => ctx.go('events')),
     card(event.title,
-      node('p', {}, dateRange(event) + ' · ' + event.status),
+      node('p', { className: 'event-summary' }, dateRange(event), eventStatus(event.status)),
       event.location && node('p', {}, event.location),
       event.description && node('p', { className: 'user-text' }, event.description),
       event.starts_at && event.status === 'confirmed' && button('Download calendar event', () => calendarFile(event)),

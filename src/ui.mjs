@@ -24,7 +24,7 @@ export function select(label, name, choices, value) {
     return node('option', { value: key, textContent: caption });
   }));
   if (value !== undefined) control.value = value;
-  return node('label', {}, label, control);
+  return node('label', { className: 'select-field' }, label, control);
 }
 
 export function form(label, action, ...fields) {
@@ -36,13 +36,20 @@ export function form(label, action, ...fields) {
     event.preventDefault();
     if (submit.disabled) return;
     submit.disabled = true;
+    element.setAttribute('aria-busy', 'true');
+    message.classList.remove('message-error', 'message-success');
     message.textContent = '';
     try {
       const result = await action(Object.fromEntries(new FormData(element)));
-      if (typeof result === 'string') message.textContent = result;
+      if (typeof result === 'string') {
+        message.classList.add('message-success');
+        message.textContent = result;
+      }
     } catch (error) {
+      message.classList.add('message-error');
       message.textContent = error.message;
     } finally {
+      element.removeAttribute('aria-busy');
       submit.disabled = false;
     }
   };

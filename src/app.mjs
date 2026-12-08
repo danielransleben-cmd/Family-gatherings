@@ -93,6 +93,7 @@ async function render() {
   const id = ++renderId;
   status.textContent = '';
   const user = currentUser();
+  app.classList.toggle('auth-view', !user);
   if (!user) {
     navigation.replaceChildren();
     header.replaceChildren();
@@ -141,19 +142,44 @@ async function render() {
 }
 
 const install = document.querySelector('#install');
+const installHelp = document.querySelector('#install-help');
+const standalone = window.matchMedia('(display-mode: standalone)');
 let installPrompt;
+let installed = false;
+
+function updateInstallButton() {
+  install.hidden = installed || standalone.matches || navigator.standalone === true;
+}
+
 window.addEventListener('beforeinstallprompt', event => {
   event.preventDefault();
   installPrompt = event;
-  install.hidden = false;
+  updateInstallButton();
 });
-window.addEventListener('appinstalled', () => { install.hidden = true; });
+window.addEventListener('appinstalled', () => {
+  installed = true;
+  installPrompt = null;
+  if (installHelp.open) installHelp.close();
+  updateInstallButton();
+});
+standalone.addEventListener('change', updateInstallButton);
+document.querySelector('#close-install-help').onclick = () => installHelp.close();
 install.onclick = async () => {
-  if (!installPrompt) return;
+  if (!installPrompt) {
+    installHelp.showModal();
+    return;
+  }
   const prompt = installPrompt;
   installPrompt = null;
-  install.hidden = true;
-  await prompt.prompt();
+  install.disabled = true;
+  try {
+    await prompt.prompt();
+  } catch {
+    if (!install.hidden) installHelp.showModal();
+  } finally {
+    install.disabled = false;
+  }
 };
+updateInstallButton();
 navigator.serviceWorker?.register('./sw.js').catch(error => console.warn('App shell unavailable:', error.message));
 render();
