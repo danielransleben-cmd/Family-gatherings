@@ -1,0 +1,13 @@
+create table public.event_items(id uuid primary key default gen_random_uuid(),event_id uuid not null,group_id uuid not null,label text not null check(char_length(trim(label)) between 1 and 150),category text not null default 'food' check(category in ('food','drink','supplies','other')),quantity_needed integer not null default 1 check(quantity_needed between 1 and 10000),unique(id,group_id),foreign key(event_id,group_id) references public.events(id,group_id) on delete cascade);
+create table public.item_signups(item_id uuid not null,group_id uuid not null,user_id uuid not null,quantity integer not null check(quantity between 1 and 10000),note text not null default '' check(char_length(note)<=500),primary key(item_id,user_id),foreign key(item_id,group_id) references public.event_items(id,group_id) on delete cascade,foreign key(group_id,user_id) references public.family_members(group_id,user_id) on delete cascade);
+alter table public.event_items enable row level security;
+alter table public.item_signups enable row level security;
+revoke all on public.event_items,public.item_signups from anon,authenticated;
+grant select,insert,delete on public.event_items,public.item_signups to authenticated;
+grant update(label,category,quantity_needed) on public.event_items to authenticated;
+grant update(quantity,note) on public.item_signups to authenticated;
+create policy item_read on public.event_items for select to authenticated using(exists(select 1 from public.events e where e.id=event_items.event_id));
+create policy item_manage on public.event_items for all to authenticated using(exists(select 1 from public.events e where e.id=event_items.event_id and e.creator_id=(select auth.uid()))) with check(exists(select 1 from public.events e where e.id=event_items.event_id and e.creator_id=(select auth.uid())));
+create policy signup_read on public.item_signups for select to authenticated using(exists(select 1 from public.event_items i where i.id=item_signups.item_id));
+create policy signup_manage on public.item_signups for all to authenticated using(user_id=(select auth.uid()) and exists(select 1 from public.event_items i where i.id=item_signups.item_id)) with check(user_id=(select auth.uid()) and exists(select 1 from public.event_items i where i.id=item_signups.item_id));
+create index event_items_event_idx on public.event_items(event_id);
