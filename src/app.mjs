@@ -119,12 +119,23 @@ function signedOutPage() {
     node('label', { className: 'check' },
       node('input', { type: 'checkbox', name: 'remember' }), 'Remember me on this device'))),
   card('Create an account', form('Register', async values => {
-    const user = await register(values.email.trim(), values.password);
+    let user;
+    try {
+      user = await register(values.email.trim(), values.password);
+    } catch (error) {
+      if (error.status === 429 || /email rate limit/i.test(error.message)) {
+        throw Error('The confirmation email could not be sent because too many signup requests were made. Try again later or contact your family organizer.');
+      }
+      if (/email address not authorized|sending confirmation email/i.test(error.message)) {
+        throw Error('The confirmation email could not be sent. Contact your family organizer for help setting up your account.');
+      }
+      throw error;
+    }
     if (user) {
       usePageFromUrl('account');
       return render();
     }
-    return 'Check your inbox to confirm your email, then return here to sign in.';
+    return 'Check your inbox and spam for a confirmation email. If it doesn’t arrive, contact your family organizer for help.';
   }, fields('new-password')))];
 }
 
