@@ -343,3 +343,72 @@ dialog::backdrop { background: #132a25a6; }
   .select-field select { appearance: auto; }
   .select-field::after { display: none; }
 }
+.availability-filters { margin-block: .5rem .75rem; }
+.availability-month-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .45rem;
+  margin-block: .8rem .25rem;
+}
+.availability-month-title { margin: 0; }
+.availability-month-toolbar .actions { flex-wrap: nowrap; gap: .28rem; }
+.availability-month-arrow { min-width: 44px; padding-inline: .38rem; font-size: 1.3rem; line-height: 1; }
+.availability-grid {
+  width: calc(100% + .32rem);
+  margin-inline: -.16rem;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: .16rem;
+}
+.availability-grid th { color: var(--muted); font-size: .78rem; }
+.availability-grid td { padding: 0; }
+.availability-day {
+  display: grid;
+  place-items: center;
+  gap: .1rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: .12rem 0;
+  border-color: transparent;
+  border-radius: .42rem;
+  font-size: .92rem;
+  line-height: 1;
+}
+.availability-day[aria-current="date"] > span:first-child { text-decoration: underline; text-underline-offset: .16em; }
+.availability-day[aria-pressed="true"] { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
+.availability-day:hover { background: var(--day-background); border-color: currentColor; }
+.availability-mark { font-weight: 750; line-height: 1; }
+.availability-day .availability-mark { font-size: .75rem; }
+.availability-available { --day-background: #dfebdc; color: #244d36; }
+.availability-unavailable { --day-background: #f5ded8; color: #822f26; }
+.availability-uncertain { --day-background: #f1e8cb; color: #6e4a17; }
+.availability-day { background: var(--day-background); }
+.availability-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem .75rem;
+  padding: 0;
+  list-style: none;
+  font-size: .82rem;
+}
+.availability-legend li { display: inline-flex; align-items: center; gap: .3rem; margin: 0; }
+.availability-day-details {
+  min-width: 0;
+  padding: .8rem;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+}
+.availability-day-details p { margin-block: .35rem; font-weight: 600; }
+.availability-attendees { list-style: none; padding: 0; margin: .5rem 0 0; }
+.availability-attendees li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .2rem .75rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

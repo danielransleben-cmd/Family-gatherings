@@ -5,7 +5,7 @@ An installable family calendar and work-rotation planner. The app shell is stati
 ## What works in the app
 
 - Sign in, create family groups, and join through a single-use invitation that expires after seven days.
-- Save work rotations with timed and overnight shifts, tentative overtime, date exceptions, and employer holidays. Rank possible dates using the availability of required and optional guests.
+- Save work rotations with timed and overnight shifts, tentative overtime, date exceptions, and employer holidays. Browse all-day availability in a month view, tap a day for attendance details, or rank dates for specific hours.
 - Block single dates, date ranges, or selected weekends each month. Kids-away entries are separate from adult availability and can be included in planner searches.
 - Create events, propose times, vote, confirm a time, RSVP, discuss plans, pledge food or supplies, and download confirmed events to a calendar.
 - Import individual events from an .ics file with a review step. The file is read on the device. Assigned confirmed events awaiting your RSVP appear at the top of the calendar.

@@ -124,6 +124,7 @@ export async function eventsPage(ctx) {
   return [
     ...(awaitingRsvp.length ? [card('Awaiting your RSVP', list(awaitingRsvp))] : []),
     card('Family calendar', upcoming.length ? list(upcoming) : node('p', { className: 'empty-state' }, 'No upcoming events. Create one below.'),
+      button('View availability', () => ctx.go('planner')),
       archive.length > 0 && node('details', {}, node('summary', {}, 'Past and cancelled events'), list(archive))),
     card('New event', eventEditor(ctx), importCalendar(ctx)),
   ];

@@ -1,6 +1,7 @@
 import { deleteRow, insertRow, putRow, readTable, rpc } from './auth.mjs';
 import { availability, rankDates } from './scheduling.mjs';
 import { blockDescription, blockedFor, occursOn, ordinals, weekendSpans } from './availability-blocks.mjs';
+import { availabilityMonth } from './availability-month.mjs';
 import { holidayDates } from './holidays.mjs';
 import { patterns, recognizeSchedule, shiftMinutes, simpleRotation, weekdays } from './schedule-options.mjs';
 import { shiftConflicts } from './shift-conflicts.mjs';
@@ -374,34 +375,53 @@ function plannerStatus(person) {
 export async function plannerPage(ctx) {
   const schedules = await sharedSchedules(ctx.group.id);
   const results = node('ol', { className: 'planner-results' });
-  const checks = ctx.roster.map(member => node('label', { className: 'check' },
-    node('input', { type: 'checkbox', name: 'required-' + member.user_id, checked: true }),
-    ctx.name(member.user_id)));
-  return [card('Find a date',
-    form('Rank dates', values => {
-      const roster = ctx.roster.map(person => ({ ...person, required: Boolean(values['required-' + person.user_id]) }));
-      if (Boolean(values.from) !== Boolean(values.to)) throw Error('Enter both times or leave both blank.');
-      const includeKids = Boolean(values.includeKids);
-      const dates = values.from ? rankTimed(values.start, values.end, values.from, values.to, roster, schedules, includeKids)
-        : rankDates(values.start, values.end, []).map(({ date }) => {
-          const attendees = roster.map(person => ({
-            id: person.user_id,
-            required: person.required,
-            ...dateAssessment(date, schedules.get(person.user_id), includeKids),
-          }));
-          return { date, attendees, ...ranking(attendees) };
-        }).sort(compareOptions);
-      results.replaceChildren(...dates.slice(0, 31).map(({ date, attendees, available }) =>
-        node('li', {}, node('strong', {}, date + ' · ' + available + ' available'), node('ul', {}, attendees.map(person =>
-          node('li', {}, ctx.name(person.id) + ' · ' + plannerStatus(person)))))));
-      return dates.length > 31 ? 'Showing the 31 highest-ranked dates.' : '';
-    },
-    node('div', { className: 'form-grid' },
-      field('From date', 'start', { type: 'date', required: true, value: today() }),
-      field('To date', 'end', { type: 'date', required: true, value: today() }),
-      field('Event start (' + timeZone + ')', 'from', { type: 'time' }),
-      field('Event end', 'to', { type: 'time' })),
-    node('label', { className: 'check' }, node('input', { type: 'checkbox', name: 'includeKids' }), 'Include kids’ availability'),
-    node('details', {}, node('summary', {}, 'Required attendees'), checks)),
-    results)];
+  const report = node('p', { className: 'message' });
+  report.setAttribute('role', 'status');
+  const includeKids = node('input', { type: 'checkbox' });
+  const checks = ctx.roster.map(member => ({
+    ...member,
+    checkbox: node('input', { type: 'checkbox', checked: true }),
+  }));
+  const roster = () => checks.map(member => ({ user_id: member.user_id, required: member.checkbox.checked }));
+  const assessDate = (date, members = roster()) => members.map(person => ({
+    id: person.user_id,
+    required: person.required,
+    ...dateAssessment(date, schedules.get(person.user_id), includeKids.checked),
+  }));
+  const calendar = availabilityMonth(today(), assessDate, ctx.name, plannerStatus);
+  const filters = node('fieldset', { className: 'schedule-fieldset availability-filters' },
+    node('legend', {}, 'Planning filters'),
+    node('label', { className: 'check' }, includeKids, 'Include kids’ availability'),
+    node('details', {}, node('summary', {}, 'Required attendees'), checks.map(member =>
+      node('label', { className: 'check' }, member.checkbox, ctx.name(member.user_id)))));
+  filters.onchange = () => {
+    calendar.refresh();
+    if (results.children.length) report.textContent = 'Filters changed. Rank dates again to update these results.';
+  };
+  return [
+    card('Availability calendar', filters,
+      node('p', { className: 'muted' }, 'All-day availability for required attendees. Tap a day for details, or rank dates below for a specific time.'),
+      calendar.content),
+    card('Rank dates',
+      form('Rank dates', values => {
+        const members = roster();
+        if (Boolean(values.from) !== Boolean(values.to)) throw Error('Enter both times or leave both blank.');
+        const dates = values.from ? rankTimed(values.start, values.end, values.from, values.to, members, schedules, includeKids.checked)
+          : rankDates(values.start, values.end, []).map(({ date }) => {
+            const attendees = assessDate(date, members);
+            return { date, attendees, ...ranking(attendees) };
+          }).sort(compareOptions);
+        results.replaceChildren(...dates.slice(0, 31).map(({ date, attendees, available }) =>
+          node('li', {}, node('strong', {}, date + ' · ' + available + ' available'), node('ul', {}, attendees.map(person =>
+            node('li', {}, ctx.name(person.id) + ' · ' + plannerStatus(person)))))));
+        report.textContent = '';
+        return dates.length > 31 ? 'Showing the 31 highest-ranked dates.' : '';
+      },
+      node('div', { className: 'form-grid' },
+        field('From date', 'start', { type: 'date', required: true, value: today() }),
+        field('To date', 'end', { type: 'date', required: true, value: today() }),
+        field('Event start (' + timeZone + ')', 'from', { type: 'time' }),
+        field('Event end', 'to', { type: 'time' }))),
+      report, results),
+  ];
 }
