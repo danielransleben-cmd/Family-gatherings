@@ -15,3 +15,8 @@ export async function logout(){try{if(session)await request('/auth/v1/logout',{}
 export async function token(){if(!session)throw Error('Sign in first');if(session.expires_at<=Date.now()/1000+60){try{save(await request('/auth/v1/token?grant_type=refresh_token',{refresh_token:session.refresh_token}));}catch(e){save(null);throw e;}}return session.access_token;}
 export function signedIn(){return Boolean(session);}
 export async function rpc(name,args){return request('/rest/v1/rpc/'+name,args,await token());}
+
+export async function readTable(table,query=''){
+ const r=await fetch(url+'/rest/v1/'+table+'?'+query,{headers:{apikey:key,Authorization:'Bearer '+await token()}});const data=await r.json();if(!r.ok)throw Error(data.message||'Unable to load data');return data;
+}
+export async function saveRow(table,row){const r=await fetch(url+'/rest/v1/'+table,{method:'POST',headers:{apikey:key,Authorization:'Bearer '+await token(),'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=representation'},body:JSON.stringify(row)});const data=await r.json();if(!r.ok)throw Error(data.message||'Unable to save data');return data;}
