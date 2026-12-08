@@ -16,3 +16,6 @@ Authenticated group creation and owner-issued single-use invitations implemented
 
 ## Event planning milestone
 Group-scoped events, candidate time slots and individual RSVPs added with RLS and explicit grants. Event creator manages event details; members manage their own RSVP. Proposal voting, attendee selection, UI integration and multi-user testing remain pending.
+
+## Participation milestone
+Required/optional attendee assignments, per-proposal yes/no/maybe votes and event comments implemented with group-scoped RLS. Organizers manage attendee assignments; members manage their own votes and comments. UI and multi-account tests pending.
