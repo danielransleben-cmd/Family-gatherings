@@ -13,3 +13,6 @@ Initial profiles, groups, memberships, rotations and overrides migration applied
 
 ## Enrollment milestone
 Authenticated group creation and owner-issued single-use invitations implemented in `database/private_group_invites.sql` and applied. Invitations expire after seven days and only hashes are stored. Client UI and multi-account behavioral testing remain pending.
+
+## Event planning milestone
+Group-scoped events, candidate time slots and individual RSVPs added with RLS and explicit grants. Event creator manages event details; members manage their own RSVP. Proposal voting, attendee selection, UI integration and multi-user testing remain pending.
