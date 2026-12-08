@@ -15,6 +15,7 @@ declare
   event_id uuid;
   house_id uuid;
   child_id uuid;
+  plan_id uuid;
   invite text;
   affected integer;
 begin
@@ -47,12 +48,23 @@ begin
   get diagnostics affected = row_count;
   if affected <> 1 then raise exception 'Manager cannot update their dependent RSVP'; end if;
 
+  insert into public.availability_blocks (group_id, user_id, audience, start_on, time_zone, weekend_start, weekends)
+    values (family_id, owner_id, 'kids', '2026-12-01', 'America/Chicago', 5, array[1, 3, 5]::smallint[])
+    returning id into plan_id;
+  begin
+    insert into public.availability_blocks (group_id, user_id, audience, start_on, time_zone, weekend_start, weekends)
+      values (family_id, owner_id, 'kids', '2026-12-01', 'America/Chicago', 5, array[6]::smallint[]);
+    raise exception 'Invalid weekend accepted';
+  exception when check_violation then null;
+  end;
+
   perform set_config('request.jwt.claim.sub', outside_id::text, true);
   if exists(select 1 from public.family_roster(family_id))
     or exists(select 1 from public.events where id = event_id)
     or exists(select 1 from public.work_schedules where group_id = family_id)
     or exists(select 1 from public.rotation_shifts where group_id = family_id)
-    or exists(select 1 from public.dependent_rsvps where dependent_id = child_id) then
+    or exists(select 1 from public.dependent_rsvps where dependent_id = child_id)
+    or exists(select 1 from public.availability_blocks where id = plan_id) then
     raise exception 'Outsider can read family data';
   end if;
   begin
@@ -80,6 +92,23 @@ begin
     raise exception 'Guest can impersonate a family member';
   exception when insufficient_privilege then null;
   end;
+  if not exists(select 1 from public.availability_blocks where id = plan_id and audience = 'kids') then
+    raise exception 'Guest cannot read shared availability';
+  end if;
+  delete from public.availability_blocks where id = plan_id;
+  get diagnostics affected = row_count;
+  if affected <> 0 then raise exception 'Guest can delete another member’s availability'; end if;
+  begin
+    insert into public.availability_blocks (group_id, user_id, audience, start_on, end_on, time_zone)
+      values (family_id, owner_id, 'self', '2026-12-05', '2026-12-05', 'America/Chicago');
+    raise exception 'Guest can impersonate a member when adding availability';
+  exception when insufficient_privilege then null;
+  end;
+  insert into public.availability_blocks (group_id, user_id, audience, start_on, end_on, time_zone)
+    values (family_id, guest_id, 'self', '2026-12-05', '2026-12-07', 'America/Chicago');
+  delete from public.availability_blocks where group_id = family_id and user_id = guest_id;
+  get diagnostics affected = row_count;
+  if affected <> 1 then raise exception 'Guest cannot remove their own availability'; end if;
   if not exists(select 1 from public.dependent_rsvps where dependent_id = child_id and response = 'maybe') then
     raise exception 'Family guest cannot read dependent RSVP';
   end if;
@@ -108,6 +137,7 @@ do $$
 begin
   if has_table_privilege('anon', 'public.events', 'select')
     or has_table_privilege('anon', 'public.dependent_rsvps', 'select')
+    or has_table_privilege('anon', 'public.availability_blocks', 'select')
     or has_function_privilege('anon', 'public.family_roster(uuid)', 'execute')
     or has_table_privilege('authenticated', 'private.family_invites', 'select') then
     raise exception 'Unexpected anonymous or invitation storage access';

@@ -6,6 +6,7 @@ An installable family calendar and work-rotation planner. The app shell is stati
 
 - Sign in, create family groups, and join through a single-use invitation that expires after seven days.
 - Save work rotations with timed and overnight shifts, tentative overtime, date exceptions, and employer holidays. Rank possible dates using the availability of required and optional guests.
+- Block single dates, date ranges, or selected weekends each month. Kids-away entries are separate from adult availability and can be included in planner searches.
 - Create events, propose times, vote, confirm a time, RSVP, discuss plans, pledge food or supplies, and download confirmed events to a calendar.
 - Import individual events from an .ics file with a review step. The file is read on the device. Assigned confirmed events awaiting your RSVP appear at the top of the calendar.
 - Share month/day birthdays and manage household dependents. Household managers can RSVP for dependents.
@@ -22,7 +23,7 @@ python3 -m http.server 8000
 
 Open `http://localhost:8000/`. The static app points to the existing Supabase project. Keep production family records and all privileged keys out of this public repository. The configured Supabase publishable key identifies the project and is intended for client-side use. Database roles, row-level security, and authenticated family membership enforce record access. Reenter any rotation from the original local-only prototype under the correct account and family.
 
-The applied SQL changes are in `database/`. Apply the schema files in this order for a clean project: initial private scheduling, private group invites, event planning, event participation, item sign-ups, households and birthdays, advanced schedule storage, family app integration, and dependent RSVPs. Run `database/test_family_access.sql` through a database owner session to verify family isolation. It creates synthetic fixtures in a transaction and rolls them back. It checks outsider and anonymous access, invite reuse, owner-only actions, member RSVPs, and atomic rotation saves.
+The applied SQL changes are in `database/`. Apply the schema files in this order for a clean project: initial private scheduling, private group invites, event planning, event participation, item sign-ups, households and birthdays, advanced schedule storage, family app integration, dependent RSVPs, and availability blocks. Run `database/test_family_access.sql` through a database owner session to verify family isolation. It creates synthetic fixtures in a transaction and rolls them back. It checks outsider and anonymous access, invite reuse, owner-only actions, member RSVPs, atomic rotation saves, and ownership of availability blocks.
 
 ## Production rollout
 
@@ -32,7 +33,7 @@ The applied SQL changes are in `database/`. Apply the schema files in this order
 4. Verify two real family accounts in separate sessions. Create a group, join through a one-time invitation, schedule and confirm an event, and RSVP from the invited account. Verify an unrelated account sees zero family data.
 5. On Android Chrome, use **Install app** or the browser menu. On iPhone Safari, use **Share → Add to Home Screen**.
 
-At this checkpoint, Supabase migrations and the rollback-only family access test passed. A mobile Chromium smoke test with mocked API responses exercised the main screens and verified the manifest, installability, and offline shell. The GitHub Pages deployment succeeded, and the live sign-in screen and PWA assets load over HTTPS. Real-account enrollment and installation on a physical phone remain to be verified.
+At this checkpoint, Supabase migrations and the rollback-only family access test passed. A mobile Chromium smoke test with mocked API responses exercised the main screens and verified the manifest, installability, and offline shell. The GitHub Pages deployment succeeded, and the live sign-in screen and PWA assets load over HTTPS. The owner verified account enrollment and invitation acceptance with a second family member. A two-account RSVP round trip remains to be verified.
 
 ## Remaining work
 

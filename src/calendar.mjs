@@ -1,5 +1,6 @@
-import { deleteRow, putRow, readTable, rpc } from './auth.mjs';
+import { deleteRow, insertRow, putRow, readTable, rpc } from './auth.mjs';
 import { availability, rankDates } from './scheduling.mjs';
+import { blockDescription, blockedFor, occursOn, ordinals, weekendSpans } from './availability-blocks.mjs';
 import { holidayDates } from './holidays.mjs';
 import { patterns, recognizeSchedule, shiftMinutes, simpleRotation, weekdays } from './schedule-options.mjs';
 import { shiftConflicts } from './shift-conflicts.mjs';
@@ -18,12 +19,12 @@ function clock(minutes) {
 
 export async function sharedSchedules(groupId) {
   const filters = { group_id: groupId };
-  const [rotations, shifts, overrides, holidays] = await Promise.all(
-    ['work_schedules', 'rotation_shifts', 'schedule_overrides', 'employer_holidays'].map(table => readTable(table, filters)),
+  const [rotations, shifts, overrides, holidays, blocks] = await Promise.all(
+    ['work_schedules', 'rotation_shifts', 'schedule_overrides', 'employer_holidays', 'availability_blocks'].map(table => readTable(table, filters)),
   );
   const users = new Map();
-  for (const row of [...rotations, ...overrides, ...holidays]) {
-    if (!users.has(row.user_id)) users.set(row.user_id, { overrides: {}, holidays: [], holidayLabels: {}, shifts: [] });
+  for (const row of [...rotations, ...overrides, ...holidays, ...blocks]) {
+    if (!users.has(row.user_id)) users.set(row.user_id, { overrides: {}, holidays: [], holidayLabels: {}, shifts: [], blocks: [] });
   }
   for (const row of rotations) {
     Object.assign(users.get(row.user_id), { anchor: row.anchor, rotation: row.rotation, timezone: row.timezone });
@@ -40,6 +41,7 @@ export async function sharedSchedules(groupId) {
     schedule.holidays.push(row.day);
     schedule.holidayLabels[row.day] = row.label;
   }
+  for (const block of blocks) users.get(block.user_id).blocks.push(block);
   return users;
 }
 
@@ -176,6 +178,70 @@ function holidayEditor(own, ownKeys) {
   }, year, node('p', { className: 'muted' }, 'Check the dates your employer gives you off, including observed dates when applicable.'), choices);
 }
 
+function plansEditor(ctx, own, ownKeys) {
+  const type = select('Repeats', 'repeat', [['once', 'One time'], ['weekends', 'Selected weekends each month']], 'once');
+  const firstDay = node('input', { name: 'first', type: 'date', required: true, value: today() });
+  const lastDay = node('input', { name: 'last', type: 'date' });
+  const endHint = node('span');
+  const weekends = node('fieldset', { className: 'schedule-fieldset' },
+    node('legend', {}, 'Which weekends?'),
+    node('div', { className: 'weekday-options' }, ordinals.map((label, index) =>
+      node('label', { className: 'check weekday' },
+        node('input', { type: 'checkbox', value: String(index + 1) }), label))),
+    select('Weekend starts on', 'weekend', weekendSpans, '5'),
+    node('p', { className: 'muted' }, 'Weekends are counted by their first day, even when they run into the next month.'));
+  const updateMode = () => {
+    const recurring = type.querySelector('select').value === 'weekends';
+    weekends.hidden = weekends.disabled = !recurring;
+    endHint.textContent = recurring ? 'Repeat through (optional)' : 'Last day (optional)';
+  };
+  type.onchange = updateMode;
+  updateMode();
+  let blocks = [...(own?.blocks ?? [])];
+  const list = node('ul', { className: 'records' });
+  const refreshList = () => {
+    list.hidden = blocks.length === 0;
+    blocks.sort((a, b) => a.start_on.localeCompare(b.start_on));
+    list.replaceChildren(...blocks.map(block => {
+      const [label, ...detail] = blockDescription(block);
+      return node('li', {},
+        node('div', {}, node('strong', {}, label), node('div', { className: 'muted' }, detail.join(' · '))),
+        button('Remove', ctx.action(async () => {
+          await deleteRow('availability_blocks', { ...ownKeys, id: block.id });
+          blocks = blocks.filter(entry => entry.id !== block.id);
+          refreshList();
+        })));
+    }));
+  };
+  refreshList();
+  const editor = form('Save plan', async values => {
+    const recurring = values.repeat === 'weekends';
+    const selected = Array.from(weekends.querySelectorAll('input:checked'), input => Number(input.value));
+    if (recurring && !selected.length) throw Error('Choose at least one weekend.');
+    if (values.last && values.last < values.first) throw Error('The last day must be on or after the first day.');
+    const [saved] = await insertRow('availability_blocks', {
+      ...ownKeys,
+      audience: values.audience,
+      start_on: values.first,
+      end_on: values.last || (recurring ? null : values.first),
+      time_zone: own?.timezone || timeZone,
+      weekend_start: recurring ? Number(values.weekend) : null,
+      weekends: recurring ? selected : [],
+    });
+    blocks.push(saved);
+    refreshList();
+    editor.reset();
+    firstDay.value = today();
+    updateMode();
+    return 'Plan saved.';
+  },
+  select('Who is unavailable?', 'audience', [['self', 'I’m unavailable'], ['kids', 'Kids are away']]),
+  type, weekends,
+  node('div', { className: 'form-grid' }, node('label', {}, 'First day', firstDay), node('label', {}, endHint, lastDay)));
+  return [editor, list];
+
+}
+
 export async function schedulePage(ctx) {
   const own = (await sharedSchedules(ctx.group.id)).get(ctx.user.id);
   const ownKeys = { group_id: ctx.group.id, user_id: ctx.user.id };
@@ -186,6 +252,7 @@ export async function schedulePage(ctx) {
   });
   return [
     card('Work schedule', rotationEditor(ctx, own?.rotation ? own : undefined)),
+    card('Plans and weekends', plansEditor(ctx, own, ownKeys)),
     card('Employer holidays', holidayEditor(own, ownKeys),
       node('details', {}, node('summary', {}, 'Add a custom holiday'),
         form('Save custom holiday', async values => {
@@ -227,15 +294,46 @@ function intervalSegments(start, end, zone) {
   return segments;
 }
 
-export function intervalAvailability(start, end, schedule, segmentsByZone = new Map()) {
-  if (!schedule) return 'unknown';
-  const zone = schedule.timezone || timeZone;
+function segmentsFor(start, end, zone, segmentsByZone) {
   if (!segmentsByZone.has(zone)) segmentsByZone.set(zone, intervalSegments(start, end, zone));
-  const states = segmentsByZone.get(zone).map(({ date, from, end: to }) => shiftConflicts(date, from, to, schedule));
-  return priority.find(status => states.includes(status)) ?? 'unknown';
+  return segmentsByZone.get(zone);
 }
 
-function rankTimed(start, end, from, to, roster, schedules) {
+function assessment(status, reason = null) {
+  return { status, reason };
+}
+
+export function dateAssessment(date, schedule, includeKids = false) {
+  const reason = blockedFor(schedule?.blocks, block => occursOn(block, date), includeKids);
+  if (reason) return assessment('unavailable', reason);
+  const status = schedule?.overrides?.[date] ?? (schedule?.holidays?.includes(date) ? 'available' : availability(date, schedule));
+  return assessment(status);
+}
+
+export function intervalAssessment(start, end, schedule, segmentsByZone = new Map(), includeKids = false) {
+  if (!schedule) return assessment('unknown');
+  const zone = schedule.timezone || timeZone;
+  const reason = blockedFor(schedule.blocks, block => {
+    const blockZone = block.time_zone || zone;
+    let segments;
+    try { segments = segmentsFor(start, end, blockZone, segmentsByZone); }
+    catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      segments = segmentsFor(start, end, zone, segmentsByZone);
+    }
+    return segments.some(({ date }) => occursOn(block, date));
+  }, includeKids);
+  if (reason) return assessment('unavailable', reason);
+  const states = segmentsFor(start, end, zone, segmentsByZone)
+    .map(({ date, from, end: to }) => shiftConflicts(date, from, to, schedule));
+  return assessment(priority.find(status => states.includes(status)) ?? 'unknown');
+}
+
+export function intervalAvailability(start, end, schedule, segmentsByZone = new Map()) {
+  return intervalAssessment(start, end, schedule, segmentsByZone).status;
+}
+
+function rankTimed(start, end, from, to, roster, schedules, includeKids) {
   const options = rankDates(start, end, []);
   if (options.length > 31) throw Error('Choose a range of up to 31 days for timed searches.');
   return options.map(({ date }) => {
@@ -244,10 +342,11 @@ function rankTimed(start, end, from, to, roster, schedules) {
     if (to < from) endInstant.setDate(endInstant.getDate() + 1);
     if (endInstant <= startInstant) throw Error('Choose different valid times.');
     const byZone = new Map();
-    const attendees = roster.map(member => {
-      const status = intervalAvailability(startInstant, endInstant, schedules.get(member.user_id), byZone);
-      return { id: member.user_id, status, required: member.required };
-    });
+    const attendees = roster.map(member => ({
+      id: member.user_id,
+      ...intervalAssessment(startInstant, endInstant, schedules.get(member.user_id), byZone, includeKids),
+      required: member.required,
+    }));
     return { date, attendees, ...ranking(attendees) };
   }).sort(compareOptions);
 }
@@ -266,6 +365,12 @@ function compareOptions(a, b) {
     || b.available - a.available || b.tentative - a.tentative || a.date.localeCompare(b.date);
 }
 
+function plannerStatus(person) {
+  if (person.reason === 'kids') return 'Kids away';
+  if (person.reason === 'busy') return 'Unavailable';
+  return statusLabels.find(([key]) => key === person.status)?.[1] ?? person.status;
+}
+
 export async function plannerPage(ctx) {
   const schedules = await sharedSchedules(ctx.group.id);
   const results = node('ol', { className: 'planner-results' });
@@ -276,18 +381,19 @@ export async function plannerPage(ctx) {
     form('Rank dates', values => {
       const roster = ctx.roster.map(person => ({ ...person, required: Boolean(values['required-' + person.user_id]) }));
       if (Boolean(values.from) !== Boolean(values.to)) throw Error('Enter both times or leave both blank.');
-      const dates = values.from ? rankTimed(values.start, values.end, values.from, values.to, roster, schedules)
+      const includeKids = Boolean(values.includeKids);
+      const dates = values.from ? rankTimed(values.start, values.end, values.from, values.to, roster, schedules, includeKids)
         : rankDates(values.start, values.end, []).map(({ date }) => {
-          const attendees = roster.map(person => {
-            const schedule = schedules.get(person.user_id);
-            const status = schedule?.overrides[date] ?? (schedule?.holidays.includes(date) ? 'available' : availability(date, schedule));
-            return { id: person.user_id, required: person.required, status };
-          });
+          const attendees = roster.map(person => ({
+            id: person.user_id,
+            required: person.required,
+            ...dateAssessment(date, schedules.get(person.user_id), includeKids),
+          }));
           return { date, attendees, ...ranking(attendees) };
         }).sort(compareOptions);
       results.replaceChildren(...dates.slice(0, 31).map(({ date, attendees, available }) =>
         node('li', {}, node('strong', {}, date + ' · ' + available + ' available'), node('ul', {}, attendees.map(person =>
-          node('li', {}, ctx.name(person.id) + ' · ' + (statusLabels.find(([key]) => key === person.status)?.[1] ?? person.status)))))));
+          node('li', {}, ctx.name(person.id) + ' · ' + plannerStatus(person)))))));
       return dates.length > 31 ? 'Showing the 31 highest-ranked dates.' : '';
     },
     node('div', { className: 'form-grid' },
@@ -295,6 +401,7 @@ export async function plannerPage(ctx) {
       field('To date', 'end', { type: 'date', required: true, value: today() }),
       field('Event start (' + timeZone + ')', 'from', { type: 'time' }),
       field('Event end', 'to', { type: 'time' })),
+    node('label', { className: 'check' }, node('input', { type: 'checkbox', name: 'includeKids' }), 'Include kids’ availability'),
     node('details', {}, node('summary', {}, 'Required attendees'), checks)),
     results)];
 }
