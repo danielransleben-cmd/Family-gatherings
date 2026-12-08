@@ -1,0 +1,13 @@
+alter table public.work_schedules add column timezone text not null default 'America/Chicago';
+create table public.rotation_shifts(group_id uuid not null,user_id uuid not null,cycle_day integer not null check(cycle_day between 0 and 365),start_minute integer not null check(start_minute between 0 and 1439),end_minute integer not null check(end_minute>start_minute and end_minute<=start_minute+1440),primary key(group_id,user_id,cycle_day),foreign key(group_id,user_id) references public.work_schedules(group_id,user_id) on delete cascade);
+create table public.employer_holidays(group_id uuid not null,user_id uuid not null,day date not null,label text not null default 'Employer holiday' check(char_length(label)<=150),primary key(group_id,user_id,day),foreign key(group_id,user_id) references public.family_members(group_id,user_id) on delete cascade);
+alter table public.rotation_shifts enable row level security;
+alter table public.employer_holidays enable row level security;
+revoke all on public.rotation_shifts,public.employer_holidays from anon,authenticated;
+grant select,insert,delete on public.rotation_shifts,public.employer_holidays to authenticated;
+grant update(start_minute,end_minute) on public.rotation_shifts to authenticated;
+grant update(label) on public.employer_holidays to authenticated;
+create policy shift_read on public.rotation_shifts for select to authenticated using(exists(select 1 from public.family_members m where m.group_id=rotation_shifts.group_id and m.user_id=(select auth.uid())));
+create policy shift_manage on public.rotation_shifts for all to authenticated using(user_id=(select auth.uid())) with check(user_id=(select auth.uid()) and exists(select 1 from public.family_members m where m.group_id=rotation_shifts.group_id and m.user_id=(select auth.uid())));
+create policy holiday_read on public.employer_holidays for select to authenticated using(exists(select 1 from public.family_members m where m.group_id=employer_holidays.group_id and m.user_id=(select auth.uid())));
+create policy holiday_manage on public.employer_holidays for all to authenticated using(user_id=(select auth.uid())) with check(user_id=(select auth.uid()) and exists(select 1 from public.family_members m where m.group_id=employer_holidays.group_id and m.user_id=(select auth.uid())));
