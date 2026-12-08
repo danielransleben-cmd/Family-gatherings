@@ -12,7 +12,7 @@ function formattedWallTime(instant, zone) {
   return Date.parse(p.year + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute + ':' + p.second + 'Z');
 }
 
-function parseDate(value, zone) {
+export function parseDate(value, zone) {
   const parts = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/.exec(value);
   if (!parts) throw Error('This event uses an unsupported calendar date.');
   const [, year, month, day, hour = '00', min = '00', sec = '00', utc] = parts;

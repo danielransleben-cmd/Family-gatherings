@@ -1,17 +1,28 @@
-import { deleteRow, insertRow, putRow, readTable, updateRow } from './auth.mjs';
+import { deleteRow, insertRow, putRow, readAllRows, readTable, updateRow } from './auth.mjs';
 import { intervalAvailability, sharedSchedules } from './calendar.mjs';
+import { calendarImport } from './calendar-import.mjs';
 import { parseCalendar } from './ical.mjs';
 import { button, card, dateLabel, eventTimes, field, form, localInput, node, select } from './ui.mjs';
 
 const responses = [['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']];
 const eventStatuses = [['planning', 'Planning'], ['confirmed', 'Confirmed'], ['cancelled', 'Cancelled']];
 
+const utcDateLabel = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
+
 function dateRange(event) {
   if (!event.starts_at) return 'Date to be decided';
+  if (event.all_day) {
+    const start = new Date(event.starts_at);
+    const last = event.ends_at ? new Date(Date.parse(event.ends_at) - 86400000) : start;
+    return utcDateLabel.format(start) + (last > start ? ' – ' + utcDateLabel.format(last) : '') + ' · All day';
+  }
   return dateLabel(event.starts_at) + (event.ends_at ? ' – ' + dateLabel(event.ends_at) : '');
 }
 
 function dateFields(event = {}) {
+  if (event.all_day) return node('div', { className: 'form-grid' },
+    field('First day', 'start', { type: 'date', required: true, value: event.starts_at.slice(0, 10) }),
+    field('Ends before (optional)', 'end', { type: 'date', value: event.ends_at?.slice(0, 10) ?? '' }));
   return node('div', { className: 'form-grid' },
     field('Starts', 'start', { type: 'datetime-local', value: localInput(event.starts_at) }),
     field('Ends', 'end', { type: 'datetime-local', value: localInput(event.ends_at) }));
@@ -19,9 +30,11 @@ function dateFields(event = {}) {
 
 function eventEditor(ctx, event, draft = event) {
   return form(event ? 'Save event' : 'Create event', async values => {
+    const start = event?.all_day ? values.start + 'T00:00:00Z' : values.start;
+    const end = event?.all_day && values.end ? values.end + 'T00:00:00Z' : values.end;
     const details = {
       title: values.title.trim(), description: values.description.trim(), location: values.location.trim(),
-      status: values.status, ...eventTimes(values.start, values.end),
+      status: values.status, ...eventTimes(start, end),
     };
     if (!details.title) throw Error('Enter an event name.');
     if (details.status === 'confirmed' && !details.starts_at) throw Error('Choose a start time to confirm an event.');
@@ -41,10 +54,13 @@ function eventEditor(ctx, event, draft = event) {
 function calendarFile(event) {
   const escape = value => value.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([;,])/g, '\\$1');
   const stamp = value => new Date(value).toISOString().replace(/[:-]|\.\d{3}/g, '');
+  const calendarDate = (key, value) => event.all_day
+    ? key + ';VALUE=DATE:' + value.slice(0, 10).replace(/-/g, '')
+    : key + ':' + stamp(value);
   const file = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Family Gatherings//Calendar//EN', 'BEGIN:VEVENT',
-    'UID:' + event.id + '@family-gatherings', 'DTSTAMP:' + stamp(Date.now()), 'DTSTART:' + stamp(event.starts_at),
-    ...(event.ends_at ? ['DTEND:' + stamp(event.ends_at)] : []), 'SUMMARY:' + escape(event.title),
+    'UID:' + event.id + '@family-gatherings', 'DTSTAMP:' + stamp(Date.now()), calendarDate('DTSTART', event.starts_at),
+    ...(event.ends_at ? [calendarDate('DTEND', event.ends_at)] : []), 'SUMMARY:' + escape(event.title),
     'DESCRIPTION:' + escape(event.description), 'LOCATION:' + escape(event.location), 'END:VEVENT', 'END:VCALENDAR', '',
   ].join('\r\n');
   const url = URL.createObjectURL(new Blob([file], { type: 'text/calendar;charset=utf-8' }));
@@ -100,19 +116,24 @@ function eventStatus(status) {
 export async function eventsPage(ctx) {
   const group = { group_id: ctx.group.id };
   const [events, assignments, replies] = await Promise.all([
-    readTable('events', group),
+    readAllRows('events', group, 'id,title,status,starts_at,ends_at,all_day'),
     readTable('event_attendees', { ...group, user_id: ctx.user.id }),
     readTable('event_rsvps', { ...group, user_id: ctx.user.id }),
   ]);
   events.sort((a, b) => (a.starts_at ?? '9999').localeCompare(b.starts_at ?? '9999'));
   const day = new Date();
   day.setHours(0, 0, 0, 0);
-  const upcoming = events.filter(event => event.status !== 'cancelled' && (!event.starts_at || new Date(event.ends_at ?? event.starts_at) >= day));
-  const archive = events.filter(event => !upcoming.includes(event)).reverse();
+  const date = day.toLocaleDateString('sv-SE');
+  const hasPassed = event => event.all_day
+    ? (event.ends_at ? event.ends_at.slice(0, 10) <= date : event.starts_at.slice(0, 10) < date)
+    : new Date(event.ends_at ?? event.starts_at) < day;
+  const upcoming = events.filter(event => event.status !== 'cancelled' && (!event.starts_at || !hasPassed(event)));
+  const upcomingIds = new Set(upcoming.map(event => event.id));
+  const archive = events.filter(event => !upcomingIds.has(event.id)).reverse();
   const assigned = new Set(assignments.map(row => row.event_id));
   const replied = new Set(replies.map(row => row.event_id));
   const awaitingRsvp = upcoming.filter(event => event.status === 'confirmed' && assigned.has(event.id) && !replied.has(event.id));
-  const list = items => node('ul', { className: 'event-list' }, items.map(event => {
+  const eventItem = event => {
     const row = button(event.title, () => ctx.go('event', event.id), { className: 'event-row' });
     row.replaceChildren(
       node('span', { className: 'event-info' }, node('strong', {}, event.title),
@@ -120,11 +141,25 @@ export async function eventsPage(ctx) {
       eventStatus(event.status),
     );
     return node('li', {}, row);
-  }));
+  };
+  const list = items => {
+    const eventsList = node('ul', { className: 'event-list' });
+    let shown = 0;
+    const more = button('Show more events', () => append());
+    const append = () => {
+      const batch = items.slice(shown, shown + 40);
+      eventsList.append(...batch.map(eventItem));
+      shown += batch.length;
+      more.hidden = shown >= items.length;
+    };
+    append();
+    return [eventsList, more];
+  };
   return [
     ...(awaitingRsvp.length ? [card('Awaiting your RSVP', list(awaitingRsvp))] : []),
     card('Family calendar', upcoming.length ? list(upcoming) : node('p', { className: 'empty-state' }, 'No upcoming events. Create one below.'),
       button('View availability', () => ctx.go('planner')),
+      calendarImport(ctx),
       archive.length > 0 && node('details', {}, node('summary', {}, 'Past and cancelled events'), list(archive))),
     card('New event', eventEditor(ctx), importCalendar(ctx)),
   ];

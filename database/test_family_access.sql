@@ -18,6 +18,11 @@ declare
   plan_id uuid;
   invite text;
   affected integer;
+  imported jsonb := jsonb_build_array(jsonb_build_object(
+    'title', 'Synthetic calendar entry', 'all_day', true,
+    'starts_at', '2026-12-17T00:00:00Z', 'ends_at', '2026-12-18T00:00:00Z',
+    'calendar_import_key', repeat('a', 64)
+  ));
 begin
   perform set_config('request.jwt.claim.sub', owner_id::text, true);
   family_id := public.create_family_group('Synthetic family');
@@ -58,6 +63,17 @@ begin
   exception when check_violation then null;
   end;
 
+  if public.import_calendar_events(family_id, imported) <> 1 then
+    raise exception 'Calendar import did not add the event';
+  end if;
+  if public.import_calendar_events(family_id, imported) <> 0 then
+    raise exception 'Calendar import duplicated the event';
+  end if;
+  if not exists (select 1 from public.events where group_id = family_id and calendar_import_key = repeat('a', 64)
+    and all_day and creator_id = owner_id and status = 'confirmed') then
+    raise exception 'Calendar import did not retain event dates and ownership';
+  end if;
+
   perform set_config('request.jwt.claim.sub', outside_id::text, true);
   if exists(select 1 from public.family_roster(family_id))
     or exists(select 1 from public.events where id = event_id)
@@ -70,6 +86,12 @@ begin
   begin
     perform public.save_work_rotation(family_id, '2026-12-01', array['available'], 'America/Chicago', '[]');
     raise exception 'Outsider can write family data';
+  exception when insufficient_privilege then null;
+  end;
+
+  begin
+    perform public.import_calendar_events(family_id, imported);
+    raise exception 'Outsider can write a family calendar';
   exception when insufficient_privilege then null;
   end;
 
@@ -139,6 +161,7 @@ begin
     or has_table_privilege('anon', 'public.dependent_rsvps', 'select')
     or has_table_privilege('anon', 'public.availability_blocks', 'select')
     or has_function_privilege('anon', 'public.family_roster(uuid)', 'execute')
+    or has_function_privilege('anon', 'public.import_calendar_events(uuid,jsonb)', 'execute')
     or has_table_privilege('authenticated', 'private.family_invites', 'select') then
     raise exception 'Unexpected anonymous or invitation storage access';
   end if;

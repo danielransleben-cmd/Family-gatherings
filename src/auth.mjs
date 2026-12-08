@@ -73,13 +73,28 @@ export async function rpc(name, body) {
   return request('/rest/v1/rpc/' + name, { method: 'POST', body, token: await token() });
 }
 
-async function tableRequest(table, filters = {}, options) {
+async function tableRequest(table, filters = {}, options, parameters = {}) {
   const query = new URLSearchParams(Object.entries(filters).map(([column, value]) => [column, 'eq.' + value]));
+  for (const [key, value] of Object.entries(parameters)) query.set(key, value);
   return request('/rest/v1/' + table + '?' + query, { ...options, token: await token() });
 }
 
 export function readTable(table, filters) {
   return tableRequest(table, filters);
+}
+
+export async function readAllRows(table, filters, columns) {
+  const rows = [];
+  const limit = 500;
+  let page;
+  do {
+    page = await tableRequest(table, filters, undefined, {
+      select: columns, order: 'id.asc', limit,
+      ...(rows.length ? { id: 'gt.' + rows.at(-1).id } : {}),
+    });
+    rows.push(...page);
+  } while (page.length === limit);
+  return rows;
 }
 
 export function insertRow(table, body) {

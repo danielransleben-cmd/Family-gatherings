@@ -8,7 +8,7 @@ An installable family calendar and work-rotation planner. The app shell is stati
 - Save work rotations with timed and overnight shifts, tentative overtime, date exceptions, and employer holidays. Browse all-day availability in a month view, tap a day for attendance details, or rank dates for specific hours.
 - Block single dates, date ranges, or selected weekends each month. Kids-away entries are separate from adult availability and can be included in planner searches.
 - Create events, propose times, vote, confirm a time, RSVP, discuss plans, pledge food or supplies, and download confirmed events to a calendar.
-- Import individual events from an .ics file with a review step. The file is read on the device. Assigned confirmed events awaiting your RSVP appear at the top of the calendar.
+- Import a single event or a whole calendar from .ics files with a review step. The files are read on the device. Bulk imports preserve all-day dates, add repeating events through the selected end date, and skip entries previously imported into the same family. Assigned confirmed events awaiting your RSVP appear at the top of the calendar.
 - Share month/day birthdays and manage household dependents. Household managers can RSVP for dependents.
 - Install the app shell from a supported browser. The service worker caches static application files only. The app needs a connection to read or change family records.
 
@@ -23,7 +23,7 @@ python3 -m http.server 8000
 
 Open `http://localhost:8000/`. The static app points to the existing Supabase project. Keep production family records and all privileged keys out of this public repository. The configured Supabase publishable key identifies the project and is intended for client-side use. Database roles, row-level security, and authenticated family membership enforce record access. Reenter any rotation from the original local-only prototype under the correct account and family.
 
-The applied SQL changes are in `database/`. Apply the schema files in this order for a clean project: initial private scheduling, private group invites, event planning, event participation, item sign-ups, households and birthdays, advanced schedule storage, family app integration, dependent RSVPs, and availability blocks. Run `database/test_family_access.sql` through a database owner session to verify family isolation. It creates synthetic fixtures in a transaction and rolls them back. It checks outsider and anonymous access, invite reuse, owner-only actions, member RSVPs, atomic rotation saves, and ownership of availability blocks.
+The applied SQL changes are in `database/`. Apply the schema files in this order for a clean project: initial private scheduling, private group invites, event planning, event participation, item sign-ups, households and birthdays, advanced schedule storage, family app integration, dependent RSVPs, availability blocks, and calendar import. Run `database/test_family_access.sql` through a database owner session to verify family isolation. It creates synthetic fixtures in a transaction and rolls them back. It checks outsider and anonymous access, invite reuse, owner-only actions, member RSVPs, atomic rotation saves, ownership of availability blocks, and duplicate-safe calendar imports.
 
 ## Production rollout
 
@@ -38,6 +38,10 @@ At this checkpoint, Supabase migrations and the rollback-only family access test
 ## Remaining work
 
 - Verify real-account enrollment and configure password recovery after choosing the zero-cost confirmation delivery path.
-- Add a schedule screenshot import preview, bulk or recurring calendar import options if needed, and notification preferences and delivery outside the app.
+- Add a schedule screenshot import preview and notification preferences and delivery outside the app.
 - Add shared adult household management.
 - Continue member access management, database policy regressions, small-device and iOS checks, and performance improvements. Bump the service worker cache version whenever the cached asset list or offline shell changes.
+
+## Bundled calendar parser
+
+The app bundles the unmodified `ical.js` 2.2.1 minified ESM build for on-device parsing. The [corresponding source](https://github.com/kewisch/ical.js/tree/277d52c8db379f133a88957793e03997a65307f4) is available under the license in `src/vendor/ical-LICENSE.txt`.

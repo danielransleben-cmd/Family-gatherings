@@ -412,3 +412,5 @@ dialog::backdrop { background: #132a25a6; }
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+.calendar-import-date { display: block; font-size: .85rem; }
+.calendar-import-list label { align-items: flex-start; overflow-wrap: anywhere; }
