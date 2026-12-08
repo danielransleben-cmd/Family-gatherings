@@ -1,33 +1,41 @@
 # Family Gatherings
 
-Private family scheduling and event planning PWA. Target operating cost: $0/month. No paid services without owner approval. Never commit private credentials or family data.
+An installable family calendar and work-rotation planner. The app shell is static, and accounts and family records live in the existing Supabase Free project. Target recurring cost is $0.
 
-## Current status
-Local-only mobile web prototype: home, recurring schedule editor and date planner. Manifest and SVG icon added. Scheduling regression tests and GitHub Actions workflow committed; execution not yet verified. Run `node --test` with Node 22. Serve repository root with a static HTTP server to try the prototype.
+## What works in the app
 
-## Pending
-Secure database schema and authentication, shared schedules, events, households, invitations, overnight and partial-day availability, notifications, offline/install compatibility testing and deployment. Do not enter sensitive data into the prototype on shared devices.
+- Sign in, create family groups, and join through a single-use invitation that expires after seven days.
+- Save work rotations with timed and overnight shifts, tentative overtime, date exceptions, and employer holidays. Rank possible dates using the availability of required and optional guests.
+- Create events, propose times, vote, confirm a time, RSVP, discuss plans, pledge food or supplies, and download confirmed events to a calendar.
+- Share month/day birthdays and manage household dependents.
+- Install the app shell from a supported browser. The service worker caches static application files only. The app needs a connection to read or change family records.
 
-## Database milestone
-Initial profiles, groups, memberships, rotations and overrides migration applied. RLS and explicit grants configured. Group creation and invitation enrollment intentionally not yet exposed to clients. End-to-end authorization tests and frontend authentication remain pending.
+## Run and verify
 
-## Enrollment milestone
-Authenticated group creation and owner-issued single-use invitations implemented in `database/private_group_invites.sql` and applied. Invitations expire after seven days and only hashes are stored. Client UI and multi-account behavioral testing remain pending.
+From the repo root with Node 22 or newer and Python 3:
 
-## Event planning milestone
-Group-scoped events, candidate time slots and individual RSVPs added with RLS and explicit grants. Event creator manages event details; members manage their own RSVP. Proposal voting, attendee selection, UI integration and multi-user testing remain pending.
+```sh
+node --test
+python3 -m http.server 8000
+```
 
-## Participation milestone
-Required/optional attendee assignments, per-proposal yes/no/maybe votes and event comments implemented with group-scoped RLS. Organizers manage attendee assignments; members manage their own votes and comments. UI and multi-account tests pending.
+Open `http://localhost:8000/`. The static app points to the existing Supabase project. Keep production family records and all privileged keys out of this public repository. The configured Supabase publishable key identifies the project and is intended for client-side use. Database roles, row-level security, and authenticated family membership enforce record access.
 
-## Event supplies milestone
-Organizers can define food, drink and supply needs; members can pledge quantities and notes. RLS and grants configured. Extra pledges are allowed; UI should display surplus and remaining quantities. Client integration and behavioral tests pending.
+The applied SQL changes are in `database/`. Apply the schema files in this order for a clean project: initial private scheduling, private group invites, event planning, event participation, item sign-ups, households and birthdays, advanced schedule storage, and family app integration. Run `database/test_family_access.sql` through a database owner session to verify family isolation. It creates synthetic fixtures in a transaction and rolls them back. It checks outsider and anonymous access, invite reuse, owner-only actions, member RSVPs, and atomic rotation saves.
 
-## Household milestone
-Household managers can maintain dependent names and optional month/day birthdays. Members can share their own month/day birthdays within a group. Birth years are deliberately not stored. Multiple adult household membership, dependent RSVPs, UI and behavioral tests remain pending.
+## Production rollout
 
-## Timed scheduling milestone
-Added local wall-clock shift conflict evaluation, overnight carryover and holiday/override precedence with regression tests. Shift persistence, time zone conversion, UI and test execution verification pending.
+1. In GitHub repository Settings → Pages, choose **Deploy from a branch**, then **main** and **/(root)**. GitHub Pages can serve the public static shell for this public repository on GitHub Free.
+2. After the URL goes live, set that HTTPS URL in Supabase Auth URL Configuration as the Site URL and allow it as an exact redirect URL.
+3. Supabase email confirmation is enabled. Its built-in mailer sends only to the project's team addresses. Use a zero-cost SMTP configuration for verified self-service signup and password recovery, or have the project administrator provision confirmed accounts for the initial family pilot. Never add relatives as Supabase project staff just to deliver email.
+4. Verify two real family accounts in separate sessions. Create a group, join through a one-time invitation, schedule and confirm an event, and RSVP from the invited account. Verify an unrelated account sees zero family data.
+5. On Android Chrome, use **Install app** or the browser menu. On iPhone Safari, use **Share → Add to Home Screen**.
 
-## Advanced schedule persistence
-Shift times, schedule timezone and employer holiday dates now persist in Supabase with group-scoped RLS. GitHub Actions passed on the timed scheduling test commit. Timezone validation, cycle consistency, frontend integration and behavioral database tests remain pending.
+At this checkpoint, Supabase migrations are applied. GitHub Pages still needs repository administration access to enable it. The production URL and real-device installation remain to be verified.
+
+## Remaining work
+
+- Verify real-account enrollment and configure password recovery after choosing the zero-cost confirmation delivery path.
+- Add import previews for calendar files and schedule screenshots, plus notification preferences and delivery.
+- Add shared adult household management and dependent RSVPs.
+- Continue member access management, database policy regressions, small-device and iOS checks, and performance improvements. Bump the service worker cache version whenever the cached asset list or offline shell changes.

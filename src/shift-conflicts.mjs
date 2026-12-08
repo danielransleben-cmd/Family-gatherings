@@ -9,7 +9,7 @@ export function shiftConflicts(date,start,end,schedule){
   if(schedule?.holidays?.includes(d)&&!schedule?.overrides?.[d]) continue;
   const state=availability(d,schedule);
   const idx=day+offset-(schedule?.anchor?dayNumber(schedule.anchor):day+1);
-  const shift=idx>=0&&schedule?.shifts?.length?schedule.shifts[idx%schedule.shifts.length]:null;
+  const shift=idx>=0&&schedule?.shifts?.length?schedule.shifts[idx%schedule.rotation.length]:null;
   const overridden=Boolean(schedule?.overrides?.[d]);
   const from=offset*1440+(!overridden&&shift?shift.start:0);
   const to=offset*1440+(!overridden&&shift?shift.end:1440);

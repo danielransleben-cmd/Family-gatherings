@@ -1,0 +1,20 @@
+const cacheName = 'family-gatherings-shell-1';
+const shell = [
+  './', './index.html', './style.css', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
+  './src/app.mjs', './src/auth.mjs', './src/calendar.mjs', './src/events.mjs', './src/family.mjs',
+  './src/ui.mjs', './src/scheduling.mjs', './src/shift-conflicts.mjs',
+];
+const shellUrls = new Set(shell.map(path => new URL(path, self.registration.scope).href));
+
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell)));
+});
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(names => Promise.all(names
+    .filter(name => name.startsWith('family-gatherings-shell-') && name !== cacheName)
+    .map(name => caches.delete(name)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', event => {
+  if (event.request.method !== 'GET' || !shellUrls.has(event.request.url)) return;
+  event.respondWith(fetch(event.request).catch(() => caches.open(cacheName).then(cache => cache.match(event.request))));
+});

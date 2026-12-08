@@ -1,26 +1,157 @@
-import {register,login,logout,signedIn,rpc} from './auth.mjs';
-function account(){
- app.innerHTML='<section><h2>Account</h2><form id="auth"><label>Email <input name="email" type="email" required autocomplete="email"></label><label>Password <input name="password" type="password" minlength="8" required></label><button value="login">Sign in</button> <button value="register">Register</button></form><button id="logout">Sign out</button><form id="group"><label>Family name <input name="family" required></label><button>Create family</button></form><form id="join"><label>Invitation code <input name="invite" required></label><button>Join family</button></form><p role="status"></p></section>';
- const msg=app.querySelector('[role=status]'),auth=app.querySelector('#auth'),out=app.querySelector('#logout'),group=app.querySelector('#group'),join=app.querySelector('#join');
- auth.hidden=signedIn();out.hidden=group.hidden=join.hidden=!signedIn();
- auth.onsubmit=async e=>{e.preventDefault();try{if(e.submitter.value==='register'){await register(auth.email.value,auth.password.value);msg.textContent='Registration submitted. Check your email, then sign in.';}else{await login(auth.email.value,auth.password.value);account();}}catch(err){msg.textContent=err.message;}};
- out.onclick=async()=>{try{await logout();account();}catch(err){account();}};
- group.onsubmit=async e=>{e.preventDefault();try{const id=await rpc('create_family_group',{p_name:group.family.value});msg.textContent='Family created. Group ID: '+id;}catch(err){msg.textContent=err.message;}};
- join.onsubmit=async e=>{e.preventDefault();try{await rpc('join_family_group',{p_token:join.invite.value});msg.textContent='Family joined.';}catch(err){msg.textContent=err.message;}};
+import { currentUser, login, logout, putRow, readTable, register, rpc } from './auth.mjs';
+import { plannerPage, schedulePage } from './calendar.mjs';
+import { eventPage, eventsPage } from './events.mjs';
+import { familyPage } from './family.mjs';
+import { button, card, field, form, node, select } from './ui.mjs';
+
+const app = document.querySelector('#app');
+const navigation = document.querySelector('#navigation');
+const header = document.querySelector('#family-picker');
+const status = document.querySelector('#global-status');
+const menu = [['events', 'Calendar'], ['schedule', 'My schedule'], ['planner', 'Find dates'], ['family', 'Family'], ['account', 'Account']];
+let page = 'events';
+let eventId;
+let groupId;
+let renderId = 0;
+const fragment = new URLSearchParams(location.hash.slice(1));
+const invited = fragment.get('invite');
+if (invited) sessionStorage.setItem('fg-invite', invited);
+let pendingInvite = sessionStorage.getItem('fg-invite') ?? '';
+if (invited || fragment.has('access_token') || fragment.has('error_code')) {
+  history.replaceState(null, '', location.pathname + location.search);
 }
-import {rankDates,statuses} from './scheduling.mjs';
-const app=document.querySelector('#app');
-let schedule=JSON.parse(localStorage.getItem('fg-schedule')||'null');
-const today=new Date().toLocaleDateString('sv-SE');
-function show(page){
- if(page==='account'){account();return;}
- if(page==='home'){app.innerHTML='<section><h2>Upcoming events</h2><p>No shared events yet.</p><p>Set your work rotation to try the date planner.</p></section>';return;}
- if(page==='schedule'){
- app.innerHTML='<section><h2>My work rotation</h2><form><label>First day <input name="anchor" type="date" required></label><label>Repeating days (comma separated)<input name="rotation" required placeholder="unavailable,available,tentative,available"></label><p>Use available, unavailable, tentative or unknown.</p><button>Save schedule</button><p role="status"></p></form></section>';
- const f=app.querySelector('form');f.anchor.value=schedule?.anchor||today;f.rotation.value=schedule?.rotation?.join(',')||'unavailable,available,tentative,available';
- f.onsubmit=e=>{e.preventDefault();const rotation=f.rotation.value.split(',').map(s=>s.trim());if(!rotation.every(s=>statuses.includes(s))){f.querySelector('[role=status]').textContent='Invalid status';return;}schedule={anchor:f.anchor.value,rotation,overrides:schedule?.overrides||{}};localStorage.setItem('fg-schedule',JSON.stringify(schedule));f.querySelector('[role=status]').textContent='Saved on this device';};return;
- }
- app.innerHTML='<section><h2>Find available dates</h2><form><label>From <input type="date" name="start" required></label><label>To <input type="date" name="end" required></label><button>Find dates</button></form><ol></ol></section>';
- const f=app.querySelector('form');f.start.value=today;f.end.value=today;f.onsubmit=e=>{e.preventDefault();const list=app.querySelector('ol');list.replaceChildren();try{for(const d of rankDates(f.start.value,f.end.value,[{id:'me',required:true,schedule}])){const li=document.createElement('li');li.textContent=d.date+' — '+d.attendees[0].status;list.append(li);}}catch(err){list.textContent=err.message;}};
+if (pendingInvite) page = 'account';
+
+function go(destination, id) {
+  page = destination;
+  eventId = id;
+  return render();
 }
-document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>show(b.dataset.page));show('home');
+
+function action(callback) {
+  return async () => {
+    status.textContent = '';
+    try { await callback(); } catch (error) { status.textContent = error.message; }
+  };
+}
+
+function signedOutPage() {
+  const fields = autocomplete => [
+    field('Email', 'email', { type: 'email', required: true, autocomplete: 'email' }),
+    field('Password', 'password', {
+      type: 'password', required: true, ...(autocomplete === 'new-password' && { minLength: 8 }), autocomplete,
+    }),
+  ];
+  return [card('Sign in',
+    pendingInvite && node('p', {}, 'Sign in or create an account to accept your family invitation.'),
+    form('Sign in', async values => {
+      await login(values.email.trim(), values.password);
+      await go(pendingInvite ? 'account' : 'events');
+    }, fields('current-password'))),
+  card('Create an account', form('Register', async values => {
+    const user = await register(values.email.trim(), values.password);
+    if (user) return go('account');
+    return 'Check your inbox to confirm your email, then return here to sign in.';
+  }, fields('new-password')))];
+}
+
+async function accountPage(user) {
+  const key = { user_id: user.id };
+  const [profile] = await readTable('profiles', key);
+  return [
+    card('Account', node('p', { className: 'muted' }, user.email ?? ''),
+      form('Save display name', async values => {
+        const display_name = values.display.trim();
+        if (!display_name) throw Error('Enter the name you want your family to see.');
+        await putRow('profiles', key, { display_name });
+        return 'Display name saved.';
+      }, field('Display name', 'display', { value: profile?.display_name ?? '', required: true, maxLength: 100 })),
+      button('Sign out', signOut)),
+    card('Join a family', form('Accept invitation', async values => {
+      const code = values.invite.trim().replace(/^.*#invite=/, '');
+      groupId = await rpc('join_family_group', { p_token: code });
+      pendingInvite = '';
+      sessionStorage.removeItem('fg-invite');
+      await go('events');
+    }, field('Invitation link or code', 'invite', { value: pendingInvite, required: true, autocomplete: 'off' }))),
+    card('Start a family', form('Create family', async values => {
+      groupId = await rpc('create_family_group', { p_name: values.family.trim() });
+      await go('family');
+    }, field('Family name', 'family', { required: true, maxLength: 100 }))),
+  ];
+}
+
+async function signOut() {
+  groupId = undefined;
+  try { await logout(); } catch {}
+  await go('account');
+}
+
+async function render() {
+  const id = ++renderId;
+  status.textContent = '';
+  const user = currentUser();
+  if (!user) {
+    navigation.replaceChildren();
+    header.replaceChildren();
+    app.replaceChildren(...signedOutPage());
+    return;
+  }
+  app.replaceChildren(node('p', { className: 'loading' }, 'Loading…'));
+  try {
+    const groups = await readTable('family_groups');
+    if (id !== renderId) return;
+    groups.sort((a, b) => a.name.localeCompare(b.name));
+    groupId = groups.some(group => group.id === groupId) ? groupId : groups[0]?.id;
+    const group = groups.find(entry => entry.id === groupId);
+    if (!group) page = 'account';
+    header.replaceChildren();
+    if (groups.length > 1) {
+      const picker = select('Family', 'family', groups.map(entry => [entry.id, entry.name]), groupId);
+      picker.onchange = event => {
+        groupId = event.target.value;
+        go('events');
+      };
+      header.append(picker);
+    } else if (group) header.append(node('p', { className: 'family-name' }, group.name));
+    navigation.replaceChildren(...menu.filter(([key]) => group || key === 'account').map(([key, label]) => {
+      const item = button(label, () => go(key));
+      if (page === key || (page === 'event' && key === 'events')) item.setAttribute('aria-current', 'page');
+      return item;
+    }));
+    let content;
+    if (page === 'account') content = await accountPage(user);
+    else {
+      const roster = await rpc('family_roster', { p_group: group.id });
+      const names = new Map(roster.map((member, index) => [member.user_id, member.display_name || 'Member ' + (index + 1)]));
+      const ctx = { user, group, roster, name: key => key === user.id ? 'You' : names.get(key) ?? 'Family member',
+        go, action, reload: render };
+      const pages = { events: eventsPage, event: eventPage, schedule: schedulePage, planner: plannerPage, family: familyPage };
+      content = await pages[page](ctx, eventId);
+    }
+    if (id === renderId) app.replaceChildren(...content);
+  } catch (error) {
+    if (id !== renderId) return;
+    if (!currentUser()) return render();
+    app.replaceChildren(card('Unable to load this page', node('p', {}, error.message),
+      button('Retry', render), button('Sign out', signOut)));
+  }
+}
+
+const install = document.querySelector('#install');
+let installPrompt;
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  installPrompt = event;
+  install.hidden = false;
+});
+window.addEventListener('appinstalled', () => { install.hidden = true; });
+install.onclick = async () => {
+  if (!installPrompt) return;
+  const prompt = installPrompt;
+  installPrompt = null;
+  install.hidden = true;
+  await prompt.prompt();
+};
+navigator.serviceWorker?.register('./sw.js').catch(error => console.warn('App shell unavailable:', error.message));
+render();

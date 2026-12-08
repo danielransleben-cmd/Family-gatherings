@@ -1,0 +1,98 @@
+-- Rollback-only integration test using synthetic users and the same roles as PostgREST.
+begin;
+insert into auth.users (id) values
+  ('14a861ce-495e-4aab-a496-0a5abb62f001'),
+  ('14a861ce-495e-4aab-a496-0a5abb62f002'),
+  ('14a861ce-495e-4aab-a496-0a5abb62f003');
+
+set local role authenticated;
+do $$
+declare
+  owner_id constant uuid := '14a861ce-495e-4aab-a496-0a5abb62f001';
+  guest_id constant uuid := '14a861ce-495e-4aab-a496-0a5abb62f002';
+  outside_id constant uuid := '14a861ce-495e-4aab-a496-0a5abb62f003';
+  family_id uuid;
+  event_id uuid;
+  invite text;
+  affected integer;
+begin
+  perform set_config('request.jwt.claim.sub', owner_id::text, true);
+  family_id := public.create_family_group('Synthetic family');
+  insert into public.profiles values (owner_id, 'Synthetic owner');
+  invite := public.create_family_invite(family_id);
+  perform public.save_work_rotation(family_id, '2026-12-01', array['unavailable','available'], 'America/Chicago',
+    '[{"cycle_day":0,"start_minute":1320,"end_minute":1800}]');
+  begin
+    perform public.save_work_rotation(family_id, '2026-12-02', array['unavailable'], 'America/Chicago',
+      '[{"cycle_day":1,"start_minute":450,"end_minute":700}]');
+    raise exception 'An invalid cycle day was accepted';
+  exception when raise_exception then
+    if sqlerrm <> 'Shift days must belong to the rotation' then raise; end if;
+  end;
+  if not exists (select 1 from public.work_schedules where group_id = family_id and anchor = '2026-12-01') then
+    raise exception 'Invalid shift data changed the saved rotation';
+  end if;
+
+  insert into public.events(group_id, creator_id, title)
+    values (family_id, owner_id, 'Synthetic event') returning id into event_id;
+
+  perform set_config('request.jwt.claim.sub', outside_id::text, true);
+  if exists(select 1 from public.family_roster(family_id))
+    or exists(select 1 from public.events where id = event_id)
+    or exists(select 1 from public.work_schedules where group_id = family_id)
+    or exists(select 1 from public.rotation_shifts where group_id = family_id) then
+    raise exception 'Outsider can read family data';
+  end if;
+  begin
+    perform public.save_work_rotation(family_id, '2026-12-01', array['available'], 'America/Chicago', '[]');
+    raise exception 'Outsider can write family data';
+  exception when insufficient_privilege then null;
+  end;
+
+  perform set_config('request.jwt.claim.sub', guest_id::text, true);
+  if public.join_family_group(invite) <> family_id then raise exception 'Invite did not enroll guest'; end if;
+  if (select count(*) from public.family_roster(family_id)) <> 2 then raise exception 'Roster missing family members'; end if;
+  if not exists(select 1 from public.events where id = event_id) then raise exception 'Guest cannot read family event'; end if;
+  if not exists(select 1 from public.rotation_shifts where group_id = family_id and end_minute = 1800) then
+    raise exception 'Guest cannot see the shared overnight shift';
+  end if;
+  update public.events set title = 'Changed' where id = event_id;
+  get diagnostics affected = row_count;
+  if affected <> 0 then raise exception 'Guest can edit owner event'; end if;
+  insert into public.event_rsvps values (event_id, family_id, guest_id, 'yes');
+  update public.event_rsvps set response = 'maybe' where user_id = guest_id;
+  get diagnostics affected = row_count;
+  if affected <> 1 then raise exception 'Guest cannot update their RSVP'; end if;
+  begin
+    insert into public.event_rsvps values (event_id, family_id, owner_id, 'yes');
+    raise exception 'Guest can impersonate a family member';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.create_family_invite(family_id);
+    raise exception 'Guest can issue an owner invitation';
+  exception when raise_exception then
+    if sqlerrm <> 'Not authorized' then raise; end if;
+  end;
+
+  perform set_config('request.jwt.claim.sub', outside_id::text, true);
+  begin
+    perform public.join_family_group(invite);
+    raise exception 'An invitation could be reused';
+  exception when raise_exception then
+    if sqlerrm <> 'Invalid or expired invitation' then raise; end if;
+  end;
+end
+$$;
+
+reset role;
+do $$
+begin
+  if has_table_privilege('anon', 'public.events', 'select')
+    or has_function_privilege('anon', 'public.family_roster(uuid)', 'execute')
+    or has_table_privilege('authenticated', 'private.family_invites', 'select') then
+    raise exception 'Unexpected anonymous or invitation storage access';
+  end if;
+end
+$$;
+rollback;

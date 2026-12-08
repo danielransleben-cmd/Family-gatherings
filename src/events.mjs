@@ -1,0 +1,216 @@
+import { deleteRow, insertRow, putRow, readTable, updateRow } from './auth.mjs';
+import { intervalAvailability, sharedSchedules } from './calendar.mjs';
+import { button, card, dateLabel, eventTimes, field, form, localInput, node, select } from './ui.mjs';
+
+const responses = [['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']];
+const eventStatuses = [['planning', 'Planning'], ['confirmed', 'Confirmed'], ['cancelled', 'Cancelled']];
+
+function dateRange(event) {
+  if (!event.starts_at) return 'Date to be decided';
+  return dateLabel(event.starts_at) + (event.ends_at ? ' – ' + dateLabel(event.ends_at) : '');
+}
+
+function dateFields(event = {}) {
+  return node('div', { className: 'form-grid' },
+    field('Starts', 'start', { type: 'datetime-local', value: localInput(event.starts_at) }),
+    field('Ends', 'end', { type: 'datetime-local', value: localInput(event.ends_at) }));
+}
+
+function eventEditor(ctx, event) {
+  return form(event ? 'Save event' : 'Create event', async values => {
+    const details = {
+      title: values.title.trim(), description: values.description.trim(), location: values.location.trim(),
+      status: values.status, ...eventTimes(values.start, values.end),
+    };
+    if (!details.title) throw Error('Enter an event name.');
+    if (details.status === 'confirmed' && !details.starts_at) throw Error('Choose a start time to confirm an event.');
+    if (event) {
+      await updateRow('events', { id: event.id, group_id: ctx.group.id }, details);
+      return ctx.reload();
+    }
+    const [created] = await insertRow('events', { ...details, group_id: ctx.group.id, creator_id: ctx.user.id });
+    return ctx.go('event', created.id);
+  },
+  field('Event name', 'title', { value: event?.title ?? '', required: true, maxLength: 150 }),
+  field('Location', 'location', { value: event?.location ?? '', maxLength: 300 }),
+  node('label', {}, 'Details', node('textarea', { name: 'description', maxLength: 4000, value: event?.description ?? '' })),
+  dateFields(event), select('Status', 'status', event ? eventStatuses : eventStatuses.slice(0, 2), event?.status ?? 'planning'));
+}
+
+function calendarFile(event) {
+  const escape = value => value.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([;,])/g, '\\$1');
+  const stamp = value => new Date(value).toISOString().replace(/[:-]|\.\d{3}/g, '');
+  const file = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Family Gatherings//Calendar//EN', 'BEGIN:VEVENT',
+    'UID:' + event.id + '@family-gatherings', 'DTSTAMP:' + stamp(Date.now()), 'DTSTART:' + stamp(event.starts_at),
+    ...(event.ends_at ? ['DTEND:' + stamp(event.ends_at)] : []), 'SUMMARY:' + escape(event.title),
+    'DESCRIPTION:' + escape(event.description), 'LOCATION:' + escape(event.location), 'END:VEVENT', 'END:VCALENDAR', '',
+  ].join('\r\n');
+  const url = URL.createObjectURL(new Blob([file], { type: 'text/calendar;charset=utf-8' }));
+  node('a', { href: url, download: 'family-event.ics' }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function eventsPage(ctx) {
+  const events = await readTable('events', { group_id: ctx.group.id });
+  events.sort((a, b) => (a.starts_at ?? '9999').localeCompare(b.starts_at ?? '9999'));
+  const day = new Date();
+  day.setHours(0, 0, 0, 0);
+  const upcoming = events.filter(event => event.status !== 'cancelled' && (!event.starts_at || new Date(event.ends_at ?? event.starts_at) >= day));
+  const archive = events.filter(event => !upcoming.includes(event)).reverse();
+  const list = items => node('ul', { className: 'event-list' }, items.map(event =>
+    node('li', {}, button(event.title, () => ctx.go('event', event.id), { className: 'text-button' }),
+      node('div', { className: 'muted' }, dateRange(event) + ' · ' + event.status))));
+  return [
+    card('Family calendar', upcoming.length ? list(upcoming) : node('p', {}, 'No upcoming events. Create one below.'),
+      archive.length > 0 && node('details', {}, node('summary', {}, 'Past and cancelled events'), list(archive))),
+    card('New event', eventEditor(ctx)),
+  ];
+}
+
+function proposalsCard(ctx, event, organizer, proposals, votes, attendees, schedules) {
+  const eventKey = { group_id: ctx.group.id, event_id: event.id };
+  const active = event.status !== 'cancelled';
+  const proposalCards = proposals.sort((a, b) => a.starts_at.localeCompare(b.starts_at)).map(proposal => {
+    const personal = votes.find(vote => vote.proposal_id === proposal.id && vote.user_id === ctx.user.id);
+    const slotVotes = votes.filter(vote => vote.proposal_id === proposal.id);
+    const start = new Date(proposal.starts_at);
+    const end = new Date(proposal.ends_at);
+    const byZone = new Map();
+    const availability = end - start <= 86400000 ? attendees.map(person => {
+      const state = intervalAvailability(start, end, schedules.get(person.user_id), byZone);
+      return node('li', {}, ctx.name(person.user_id) + ' · ' + state + (person.required ? ' · required' : ''));
+    }) : [];
+    return node('article', { className: 'subcard' },
+      node('h3', {}, dateRange(proposal)),
+      node('p', { className: 'muted' }, responses.map(([key, label]) =>
+        label + ' ' + slotVotes.filter(vote => vote.response === key).length).join(' · ')),
+      availability.length > 0 && node('details', {}, node('summary', {}, 'Schedule availability'), node('ul', {}, availability)),
+      active && form('Save vote', async values => {
+        await putRow('proposal_votes', { proposal_id: proposal.id, user_id: ctx.user.id }, { response: values.response }, { group_id: ctx.group.id });
+        await ctx.reload();
+      }, select('My vote', 'response', responses, personal?.response ?? 'yes')),
+      organizer && active && node('div', { className: 'actions' },
+        button('Confirm this time', ctx.action(async () => {
+          await updateRow('events', { id: event.id, group_id: ctx.group.id }, {
+            starts_at: proposal.starts_at, ends_at: proposal.ends_at, status: 'confirmed',
+          });
+          await ctx.reload();
+        })),
+        button('Remove proposed time', ctx.action(async () => {
+          if (!window.confirm('Remove this proposed time and its votes?')) return;
+          await deleteRow('event_proposals', { id: proposal.id, ...eventKey });
+          await ctx.reload();
+        }))));
+  });
+  return card('Proposed times', proposalCards.length ? proposalCards : node('p', {}, 'No times proposed yet.'),
+    organizer && active && form('Add proposed time', async values => {
+      const times = eventTimes(values.start, values.end);
+      if (!times.starts_at || !times.ends_at) throw Error('Enter a start and end time.');
+      await insertRow('event_proposals', { ...eventKey, ...times });
+      await ctx.reload();
+    }, dateFields()));
+}
+
+function attendeesCard(ctx, event, organizer, attendees, rsvps) {
+  const eventKey = { group_id: ctx.group.id, event_id: event.id };
+  const personal = rsvps.find(reply => reply.user_id === ctx.user.id);
+  const ids = new Set([...attendees, ...rsvps].map(entry => entry.user_id));
+  return card('Guests and RSVPs',
+    node('ul', { className: 'records' }, [...ids].map(id => {
+      const attendee = attendees.find(person => person.user_id === id);
+      const response = rsvps.find(reply => reply.user_id === id)?.response;
+      return node('li', {}, [
+        ctx.name(id), attendee && (attendee.required ? 'Required' : 'Optional'),
+        responses.find(([key]) => key === response)?.[1] ?? 'Awaiting RSVP',
+      ].filter(Boolean).join(' · '), organizer && attendee && button('Remove assignment', ctx.action(async () => {
+        await deleteRow('event_attendees', { ...eventKey, user_id: id });
+        await ctx.reload();
+      })));
+    })),
+    event.status !== 'cancelled' && form('Save RSVP', async values => {
+      await putRow('event_rsvps', { event_id: event.id, user_id: ctx.user.id }, { response: values.response }, { group_id: ctx.group.id });
+      await ctx.reload();
+    }, select('My RSVP', 'response', responses, personal?.response ?? 'yes')),
+    organizer && event.status !== 'cancelled' && ctx.roster.length > 0 && form('Save guest assignment', async values => {
+      await putRow('event_attendees', { event_id: event.id, user_id: values.user }, { required: values.required === 'true' }, { group_id: ctx.group.id });
+      await ctx.reload();
+    }, select('Family member', 'user', ctx.roster.map(member => [member.user_id, ctx.name(member.user_id)])),
+    select('Attendance', 'required', [['false', 'Optional'], ['true', 'Required']])));
+}
+
+function suppliesCard(ctx, event, organizer, items, pledges) {
+  const eventKey = { group_id: ctx.group.id, event_id: event.id };
+  const active = event.status !== 'cancelled';
+  const categories = [['food', 'Food'], ['drink', 'Drink'], ['supplies', 'Supplies'], ['other', 'Other']];
+  return card('What to bring',
+    items.length ? items.map(item => {
+      const signups = pledges.filter(pledge => pledge.item_id === item.id);
+      const supplied = signups.reduce((total, pledge) => total + pledge.quantity, 0);
+      const own = signups.find(pledge => pledge.user_id === ctx.user.id);
+      const remaining = item.quantity_needed - supplied;
+      const key = { item_id: item.id, user_id: ctx.user.id };
+      return node('article', { className: 'subcard' },
+        node('h3', {}, item.label),
+        node('p', { className: 'muted' }, supplied + ' of ' + item.quantity_needed + ' pledged' +
+          (remaining > 0 ? ' · ' + remaining + ' needed' : remaining < 0 ? ' · ' + -remaining + ' extra' : ' · covered')),
+        node('ul', {}, signups.map(pledge => node('li', {}, ctx.name(pledge.user_id) + ' · ' +
+          pledge.quantity + (pledge.note ? ' · ' + pledge.note : '')))),
+        active && form('Save my pledge', async values => {
+          await putRow('item_signups', key, { quantity: Number(values.quantity), note: values.note.trim() }, { group_id: ctx.group.id });
+          await ctx.reload();
+        }, field('Quantity', 'quantity', { type: 'number', required: true, min: 1, max: 10000, value: own?.quantity ?? 1 }),
+        field('Note', 'note', { maxLength: 500, value: own?.note ?? '' })),
+        own && button('Withdraw my pledge', ctx.action(async () => {
+          await deleteRow('item_signups', key);
+          await ctx.reload();
+        })),
+        organizer && button('Remove item', ctx.action(async () => {
+          if (!window.confirm('Remove this item and its pledges?')) return;
+          await deleteRow('event_items', { id: item.id, ...eventKey });
+          await ctx.reload();
+        })));
+    }) : node('p', {}, 'No items yet.'),
+    organizer && active && form('Add item', async values => {
+      await insertRow('event_items', { ...eventKey, label: values.label.trim(), quantity_needed: Number(values.quantity), category: values.category });
+      await ctx.reload();
+    }, field('Item', 'label', { required: true, maxLength: 150 }), select('Category', 'category', categories),
+    field('Quantity needed', 'quantity', { type: 'number', required: true, min: 1, max: 10000, value: 1 })));
+}
+
+export async function eventPage(ctx, id) {
+  const eventKey = { group_id: ctx.group.id, event_id: id };
+  const [[event], proposals, attendees, rsvps, comments, items, votes, pledges, schedules] = await Promise.all([
+    readTable('events', { id, group_id: ctx.group.id }),
+    ...['event_proposals', 'event_attendees', 'event_rsvps', 'event_comments', 'event_items'].map(table => readTable(table, eventKey)),
+    readTable('proposal_votes', { group_id: ctx.group.id }), readTable('item_signups', { group_id: ctx.group.id }),
+    sharedSchedules(ctx.group.id),
+  ]);
+  if (!event) throw Error('This event is no longer available.');
+  const organizer = event.creator_id === ctx.user.id;
+  return [
+    button('Back to calendar', () => ctx.go('events')),
+    card(event.title,
+      node('p', {}, dateRange(event) + ' · ' + event.status),
+      event.location && node('p', {}, event.location),
+      event.description && node('p', { className: 'user-text' }, event.description),
+      event.starts_at && event.status === 'confirmed' && button('Download calendar event', () => calendarFile(event)),
+      organizer && node('details', {}, node('summary', {}, 'Edit event'), eventEditor(ctx, event))),
+    proposalsCard(ctx, event, organizer, proposals, votes, attendees, schedules),
+    attendeesCard(ctx, event, organizer, attendees, rsvps),
+    suppliesCard(ctx, event, organizer, items, pledges),
+    card('Discussion', comments.sort((a, b) => a.created_at.localeCompare(b.created_at)).map(comment =>
+      node('article', { className: 'subcard' },
+        node('strong', {}, ctx.name(comment.user_id)), node('p', { className: 'muted' }, dateLabel(comment.created_at)),
+        node('p', { className: 'user-text' }, comment.body),
+        comment.user_id === ctx.user.id && button('Delete comment', ctx.action(async () => {
+          if (!window.confirm('Delete your comment?')) return;
+          await deleteRow('event_comments', { id: comment.id, ...eventKey });
+          await ctx.reload();
+        })))),
+    form('Post comment', async values => {
+      await insertRow('event_comments', { ...eventKey, user_id: ctx.user.id, body: values.body.trim() });
+      await ctx.reload();
+    }, node('label', {}, 'Comment', node('textarea', { name: 'body', required: true, maxLength: 4000 })))),
+  ];
+}
