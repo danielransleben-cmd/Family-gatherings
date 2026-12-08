@@ -3,7 +3,7 @@ import { currentUser, login, logout, putRow, readTable, register, rpc, syncRemem
 import { schedulePage } from './calendar.mjs';
 import { eventLink, readEventLink, withoutEventLink } from './event-links.mjs';
 import { eventPage, eventsPage, eventPlannerPage } from './events.mjs';
-import { familyPage, groupSettings } from './family.mjs';
+import { familyPage, groupSettings } from './family.mjs?v=19';
 import { button, card, field, form, node, select } from './ui.mjs';
 
 const app = document.querySelector('#app');
