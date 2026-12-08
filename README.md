@@ -19,3 +19,6 @@ Group-scoped events, candidate time slots and individual RSVPs added with RLS an
 
 ## Participation milestone
 Required/optional attendee assignments, per-proposal yes/no/maybe votes and event comments implemented with group-scoped RLS. Organizers manage attendee assignments; members manage their own votes and comments. UI and multi-account tests pending.
+
+## Event supplies milestone
+Organizers can define food, drink and supply needs; members can pledge quantities and notes. RLS and grants configured. Extra pledges are allowed; UI should display surplus and remaining quantities. Client integration and behavioral tests pending.
