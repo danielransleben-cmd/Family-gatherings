@@ -9,6 +9,7 @@ import { button, card, copyableLink, dateLabel, eventTimes, field, form, localIn
 
 const responses = [['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']];
 const eventStatuses = [['planning', 'Planning'], ['confirmed', 'Confirmed'], ['cancelled', 'Cancelled']];
+const eventLocations = ['Dwayne & Kathleens', 'The Parents', "Jeanine & Spencer's", "Janell's", "Daniel & Kati's"];
 
 const utcDateLabel = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
 
@@ -41,12 +42,30 @@ function plannedDateFields(plan) {
   ];
 }
 
+function locationFields(location = '') {
+  const choice = location && !eventLocations.includes(location) ? 'custom' : location;
+  const picker = select('Location', 'location', [['', 'Choose a location'], ...eventLocations, ['custom', 'Custom']], choice);
+  const custom = field('Custom location name', 'custom-location', { value: choice === 'custom' ? location : '', maxLength: 300 });
+  const control = picker.querySelector('select');
+  const input = custom.querySelector('input');
+  function update() {
+    const show = control.value === 'custom';
+    custom.hidden = input.disabled = !show;
+    input.required = show;
+  }
+  control.onchange = update;
+  update();
+  return [picker, custom];
+}
+
 function eventEditor(ctx, event, draft = event, plan) {
   return form(event ? 'Save event' : 'Create event', async values => {
     const start = event?.all_day ? values.start + 'T00:00:00Z' : values.start;
     const end = event?.all_day && values.end ? values.end + 'T00:00:00Z' : values.end;
+    const location = values.location === 'custom' ? values['custom-location'].trim() : values.location;
+    if (values.location === 'custom' && !location) throw Error('Enter a custom location name.');
     const details = {
-      title: values.title.trim(), description: values.description.trim(), location: values.location.trim(),
+      title: values.title.trim(), description: values.description.trim(), location,
       status: values.status,
       ...(plan ? plannerEventTiming(values.date, start, end) : eventTimes(start, end)),
     };
@@ -60,7 +79,7 @@ function eventEditor(ctx, event, draft = event, plan) {
     return ctx.go('event', created.id);
   },
   field('Event name', 'title', { value: draft?.title ?? '', required: true, maxLength: 150 }),
-  field('Location', 'location', { value: draft?.location ?? '', maxLength: 300 }),
+  locationFields(draft?.location),
   node('label', {}, 'Details', node('textarea', { name: 'description', maxLength: 4000, value: draft?.description ?? '' })),
   plan ? plannedDateFields(plan) : dateFields(draft), select('Status', 'status', event ? eventStatuses : eventStatuses.slice(0, 2), event?.status ?? 'planning'));
 }
