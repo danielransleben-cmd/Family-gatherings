@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { intervalAvailability } from '../src/calendar.mjs';
+import { dateAssessment, intervalAvailability } from '../src/calendar.mjs';
 import { shiftConflicts } from '../src/shift-conflicts.mjs';
 
 const schedule = {
@@ -23,4 +23,16 @@ test('both occurrences of a repeated local hour can overlap a shift', () => {
   const repeated = { ...schedule, anchor: '2026-11-01', rotation: ['unavailable'], shifts: [{ start: 60, end: 120 }] };
   assert.equal(intervalAvailability(new Date('2026-11-01T06:30Z'), new Date('2026-11-01T06:45Z'), repeated), 'unavailable');
   assert.equal(intervalAvailability(new Date('2026-11-01T07:30Z'), new Date('2026-11-01T07:45Z'), repeated), 'unavailable');
+});
+
+test('all-day availability includes overnight carryover without blocking later hours', () => {
+  assert.equal(dateAssessment('2026-12-02', schedule).status, 'unavailable');
+  assert.equal(intervalAvailability(new Date('2026-12-02T17:00Z'), new Date('2026-12-02T18:00Z'), schedule), 'available');
+  assert.equal(dateAssessment('2026-12-02', { ...schedule, overrides: { '2026-12-02': 'available' } }).status, 'available');
+  assert.equal(dateAssessment('2026-12-02', { ...schedule, holidays: ['2026-12-01'] }).status, 'available');
+});
+
+test('an unavailable day exception is displayed as unavailable instead of working', () => {
+  assert.deepEqual(dateAssessment('2026-12-04', { overrides: { '2026-12-04': 'unavailable' } }),
+    { status: 'unavailable', reason: 'busy' });
 });

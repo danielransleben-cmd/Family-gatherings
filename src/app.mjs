@@ -100,7 +100,7 @@ async function signOut() {
   await go('account');
 }
 
-async function render() {
+async function render({ keepContent = false } = {}) {
   const id = ++renderId;
   status.textContent = '';
   const user = currentUser();
@@ -111,7 +111,7 @@ async function render() {
     app.replaceChildren(...signedOutPage());
     return;
   }
-  app.replaceChildren(node('p', { className: 'loading' }, 'Loading…'));
+  if (!keepContent) app.replaceChildren(node('p', { className: 'loading' }, 'Loading…'));
   try {
     const groups = await readTable('family_groups');
     if (id !== renderId) return;
@@ -139,11 +139,15 @@ async function render() {
       const roster = await rpc('family_roster', { p_group: group.id });
       const names = new Map(roster.map((member, index) => [member.user_id, member.display_name || 'Member ' + (index + 1)]));
       const ctx = { user, group, roster, name: key => key === user.id ? 'You' : names.get(key) ?? 'Family member',
-        go, action, reload: render };
+        go, action, reload: () => render({ keepContent: true }) };
       const pages = { events: eventsPage, event: eventPage, schedule: schedulePage, planner: plannerPage, family: familyPage };
       content = await pages[page](ctx, eventId);
     }
-    if (id === renderId) app.replaceChildren(...content);
+    if (id === renderId) {
+      const scroll = window.scrollY;
+      app.replaceChildren(...content);
+      if (keepContent) window.scrollTo(0, scroll);
+    }
   } catch (error) {
     if (id !== renderId) return;
     if (!currentUser()) return render();

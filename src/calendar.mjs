@@ -1,5 +1,5 @@
 import { deleteRow, insertRow, putRow, readTable, rpc } from './auth.mjs';
-import { availability, rankDates } from './scheduling.mjs';
+import { rankDates } from './scheduling.mjs';
 import { blockDescription, blockedFor, occursOn, ordinals, weekendSpans } from './availability-blocks.mjs';
 import { availabilityMonth } from './availability-month.mjs';
 import { holidayDates } from './holidays.mjs';
@@ -307,8 +307,9 @@ function assessment(status, reason = null) {
 export function dateAssessment(date, schedule, includeKids = false) {
   const reason = blockedFor(schedule?.blocks, block => occursOn(block, date), includeKids);
   if (reason) return assessment('unavailable', reason);
-  const status = schedule?.overrides?.[date] ?? (schedule?.holidays?.includes(date) ? 'available' : availability(date, schedule));
-  return assessment(status);
+  const override = schedule?.overrides?.[date];
+  if (override) return assessment(override, override === 'unavailable' ? 'busy' : null);
+  return assessment(shiftConflicts(date, 0, 1440, schedule));
 }
 
 export function intervalAssessment(start, end, schedule, segmentsByZone = new Map(), includeKids = false) {
