@@ -1,15 +1,13 @@
 import { deleteRow, insertRow, putRow, readAllRows, readTable, rpc, updateRow } from './auth.mjs';
-import { dateAssessment, dateRanking, intervalAvailability, plannerStatus, sharedSchedules, today } from './calendar.mjs';
+import { dateAssessment, dateRanking, plannerStatus, sharedSchedules, today } from './calendar.mjs';
 import { availabilityMonth, calendarIcon } from './availability-month.mjs';
 import { calendarImport } from './calendar-import.mjs';
-import { eventLink } from './event-links.mjs';
 import { plannerEventTiming } from './planned-event.mjs';
 import { parseCalendar } from './ical.mjs';
-import { button, card, copyableLink, dateLabel, eventTimes, field, form, localInput, node, select } from './ui.mjs';
+import { button, card, dateLabel, eventTimes, field, form, localInput, node, select } from './ui.mjs';
 
-const responses = [['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']];
+const responses = [['yes', 'Yes'], ['no', 'No']];
 const eventStatuses = [['planning', 'Planning'], ['confirmed', 'Confirmed'], ['cancelled', 'Cancelled']];
-const eventLocations = ['Dwayne & Kathleens', 'The Parents', "Jeanine & Spencer's", "Janell's", "Daniel & Kati's"];
 
 const utcDateLabel = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
 
@@ -42,9 +40,11 @@ function plannedDateFields(plan) {
   ];
 }
 
-function locationFields(location = '') {
-  const choice = location && !eventLocations.includes(location) ? 'custom' : location;
-  const picker = select('Location', 'location', [['', 'Choose a location'], ...eventLocations, ['custom', 'Custom']], choice);
+function locationFields(locations, location = '') {
+  const index = locations.findIndex(row => row.location === location);
+  const choice = !location ? '' : index < 0 ? 'custom' : String(index);
+  const choices = locations.map((row, index) => [String(index), row.location]);
+  const picker = select('Location', 'location', [['', 'Choose a location'], ...choices, ['custom', 'Custom']], choice);
   const custom = field('Custom location name', 'custom-location', { value: choice === 'custom' ? location : '', maxLength: 300 });
   const control = picker.querySelector('select');
   const input = custom.querySelector('input');
@@ -58,11 +58,12 @@ function locationFields(location = '') {
   return [picker, custom];
 }
 
-function eventEditor(ctx, event, draft = event, plan) {
+function eventEditor(ctx, event, draft = event, plan, locations = []) {
   return form(event ? 'Save event' : 'Create event', async values => {
     const start = event?.all_day ? values.start + 'T00:00:00Z' : values.start;
     const end = event?.all_day && values.end ? values.end + 'T00:00:00Z' : values.end;
-    const location = values.location === 'custom' ? values['custom-location'].trim() : values.location;
+    const location = values.location === 'custom' ? values['custom-location'].trim()
+      : values.location === '' ? '' : locations[Number(values.location)]?.location ?? '';
     if (values.location === 'custom' && !location) throw Error('Enter a custom location name.');
     const details = {
       title: values.title.trim(), description: values.description.trim(), location,
@@ -79,7 +80,7 @@ function eventEditor(ctx, event, draft = event, plan) {
     return ctx.go('event', created.id);
   },
   field('Event name', 'title', { value: draft?.title ?? '', required: true, maxLength: 150 }),
-  locationFields(draft?.location),
+  locationFields(locations, draft?.location),
   node('label', {}, 'Details', node('textarea', { name: 'description', maxLength: 4000, value: draft?.description ?? '' })),
   plan ? plannedDateFields(plan) : dateFields(draft), select('Status', 'status', event ? eventStatuses : eventStatuses.slice(0, 2), event?.status ?? 'planning'));
 }
@@ -101,7 +102,7 @@ function calendarFile(event) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function importCalendar(ctx) {
+function importCalendar(ctx, locations) {
   const preview = node('div');
   const input = node('input', { type: 'file', accept: '.ics,text/calendar' });
   const status = node('p', { className: 'message' });
@@ -124,7 +125,7 @@ function importCalendar(ctx) {
           draft.error ? node('p', { className: 'message' }, draft.error + ' Choose a time below.') : null,
           draft.recurring ? node('p', {}, 'This file has a repeating event. You can import this occurrence.') : null,
           draft.allDay ? node('p', {}, 'This all-day entry uses midnight. Adjust the times if needed.') : null,
-          eventEditor(ctx, undefined, draft),
+          eventEditor(ctx, undefined, draft, undefined, locations),
         ].filter(Boolean));
       };
       const picker = select('Event to review', 'import-selection', drafts.map((draft, index) =>
@@ -189,9 +190,8 @@ const eventColumns = 'id,title,status,starts_at,ends_at,all_day';
 
 export async function eventsPage(ctx, initial) {
   const group = { group_id: ctx.group.id };
-  const [events, assignments, replies, birthdays, dependentBirthdays, schedules, conflicts] = await Promise.all([
+  const [events, replies, birthdays, dependentBirthdays, schedules, conflicts] = await Promise.all([
     readAllRows('events', group, eventColumns),
-    readTable('event_attendees', { ...group, user_id: ctx.user.id }),
     readTable('event_rsvps', { ...group, user_id: ctx.user.id }),
     readTable('member_birthdays', { ...group, share_birthday: true }),
     rpc('shared_dependent_birthdays', { p_group: ctx.group.id }),
@@ -207,10 +207,9 @@ export async function eventsPage(ctx, initial) {
     ...birthdays.map(row => ({ ...row, display_name: row.user_id === ctx.user.id ? 'My birthday' : ctx.name(row.user_id) + ' · Birthday' })),
     ...dependentBirthdays.map(row => ({ ...row, display_name: row.display_name + ' · Birthday' })),
   ];
-  const assigned = new Set(assignments.map(row => row.event_id));
-  const replied = new Set(replies.map(row => row.event_id));
+  const replied = new Set(replies.filter(row => row.response === 'yes' || row.response === 'no').map(row => row.event_id));
   const day = today();
-  const pending = event => event.status === 'confirmed' && assigned.has(event.id) && !replied.has(event.id)
+  const pending = event => event.status === 'confirmed' && !replied.has(event.id)
     && (event.all_day ? (event.ends_at ? event.ends_at.slice(0, 10) > day : event.starts_at.slice(0, 10) >= day)
       : new Date(event.ends_at ?? event.starts_at) >= new Date(day + 'T00:00'));
   const calendar = availabilityMonth(day, date => ctx.roster.map(person => ({
@@ -235,10 +234,11 @@ export async function eventsPage(ctx, initial) {
 
 export async function eventPlannerPage(ctx, plan = {}) {
   const group = { group_id: ctx.group.id };
-  const [schedules, events] = await Promise.all([
+  const [schedules, events, locations] = await Promise.all([
     sharedSchedules(ctx.group.id), readAllRows('events', group, eventColumns),
+    rpc('family_event_locations', { p_group: ctx.group.id }),
   ]);
-  const editor = eventEditor(ctx, undefined, undefined, plan);
+  const editor = eventEditor(ctx, undefined, undefined, plan, locations);
   const date = editor.querySelector('[name=date]');
   const confirmation = node('p', { className: 'planner-selection', role: 'status' });
   const ranking = dateRanking(ctx, schedules, slot => {
@@ -257,140 +257,81 @@ export async function eventPlannerPage(ctx, plan = {}) {
   return [
     planner,
     ...(noDate.length ? [card('Events without a date', eventList(ctx, noDate))] : []),
-    card('Calendar imports', calendarImport(ctx), importCalendar(ctx)),
+    card('Calendar imports', calendarImport(ctx), importCalendar(ctx, locations)),
     ...(cancelled.length ? [card('Cancelled events', eventList(ctx, cancelled))] : []),
   ];
 }
 
-function proposalsCard(ctx, event, organizer, proposals, votes, attendees, schedules) {
-  const eventKey = { group_id: ctx.group.id, event_id: event.id };
-  const active = event.status !== 'cancelled';
-  const proposalCards = proposals.sort((a, b) => a.starts_at.localeCompare(b.starts_at)).map(proposal => {
-    const personal = votes.find(vote => vote.proposal_id === proposal.id && vote.user_id === ctx.user.id);
-    const slotVotes = votes.filter(vote => vote.proposal_id === proposal.id);
-    const start = new Date(proposal.starts_at);
-    const end = new Date(proposal.ends_at);
-    const byZone = new Map();
-    const availability = end - start <= 86400000 ? attendees.map(person => {
-      const state = intervalAvailability(start, end, schedules.get(person.user_id), byZone);
-      return node('li', {}, ctx.name(person.user_id) + ' · ' + state + (person.required ? ' · required' : ''));
-    }) : [];
-    return node('article', { className: 'subcard' },
-      node('h3', {}, dateRange(proposal)),
-      node('p', { className: 'muted' }, responses.map(([key, label]) =>
-        label + ' ' + slotVotes.filter(vote => vote.response === key).length).join(' · ')),
-      availability.length > 0 && node('details', {}, node('summary', {}, 'Schedule availability'), node('ul', {}, availability)),
-      active && form('Save vote', async values => {
-        await putRow('proposal_votes', { proposal_id: proposal.id, user_id: ctx.user.id }, { response: values.response }, { group_id: ctx.group.id });
-        await ctx.reload();
-      }, select('My vote', 'response', responses, personal?.response ?? 'yes')),
-      organizer && active && node('div', { className: 'actions' },
-        button('Confirm this time', ctx.action(async () => {
-          await updateRow('events', { id: event.id, group_id: ctx.group.id }, {
-            starts_at: proposal.starts_at, ends_at: proposal.ends_at, status: 'confirmed', all_day: false,
-          });
-          await ctx.reload();
-        })),
-        button('Remove proposed time', ctx.action(async () => {
-          if (!window.confirm('Remove this proposed time and its votes?')) return;
-          await deleteRow('event_proposals', { id: proposal.id, ...eventKey });
-          await ctx.reload();
-        }))));
-  });
-  return card('Proposed times', proposalCards.length ? proposalCards : node('p', {}, 'No times proposed yet.'),
-    organizer && active && form('Add proposed time', async values => {
-      const times = eventTimes(values.start, values.end);
-      if (!times.starts_at || !times.ends_at) throw Error('Enter a start and end time.');
-      await insertRow('event_proposals', { ...eventKey, ...times });
-      await ctx.reload();
-    }, dateFields()));
+function householdChoice(ctx, households) {
+  const preferred = households.find(household => household.manager_id === ctx.user.id) ?? households[0];
+  const picker = households.length > 1
+    ? select('Household', 'household', households.map(household => [household.id, household.name]), preferred.id)
+    : null;
+  return { picker, preferred };
 }
 
-function attendeesCard(ctx, event, organizer, attendees, rsvps) {
-  const eventKey = { group_id: ctx.group.id, event_id: event.id };
+function rsvpCard(ctx, event, households, rsvps, dependents) {
   const personal = rsvps.find(reply => reply.user_id === ctx.user.id);
-  const ids = new Set([...attendees, ...rsvps].map(entry => entry.user_id));
-  return card('Guests and RSVPs',
-    node('ul', { className: 'records' }, [...ids].map(id => {
-      const attendee = attendees.find(person => person.user_id === id);
-      const response = rsvps.find(reply => reply.user_id === id)?.response;
-      return node('li', {}, [
-        ctx.name(id), attendee && (attendee.required ? 'Required' : 'Optional'),
-        responses.find(([key]) => key === response)?.[1] ?? 'Awaiting RSVP',
-      ].filter(Boolean).join(' · '), organizer && attendee && button('Remove assignment', ctx.action(async () => {
-        await deleteRow('event_attendees', { ...eventKey, user_id: id });
+  const counts = responses.map(([key, caption]) => {
+    const names = [
+      ...rsvps.filter(row => row.response === key).map(row => ctx.name(row.user_id)),
+      ...dependents.filter(row => row.response === key).map(row => row.display_name),
+    ];
+    return node('details', {}, node('summary', {}, caption + ' · ' + names.length),
+      names.length ? node('ul', {}, names.map(name => node('li', {}, name))) : node('p', { className: 'muted' }, 'No responses yet.'));
+  });
+  const { picker, preferred } = householdChoice(ctx, households);
+  const canReply = event.status !== 'cancelled';
+  return card('RSVP',
+    canReply && preferred && node('p', { className: 'muted' }, picker
+      ? 'Your reply includes the adults and dependents in the selected household.'
+      : 'Your reply includes everyone in ' + preferred.name + '.'),
+    canReply && picker,
+    canReply && node('div', { className: 'actions rsvp-actions' }, responses.map(([value, caption]) => {
+      const selected = personal?.response === value;
+      const control = button(caption, ctx.action(async () => {
+        await rpc('save_household_event_rsvp', {
+          p_event: event.id, p_household: picker?.querySelector('select').value ?? preferred?.id ?? null, p_response: value,
+        });
         await ctx.reload();
-      })));
+      }), { className: selected ? 'primary' : '' });
+      control.setAttribute('aria-pressed', String(selected));
+      return control;
     })),
-    event.status !== 'cancelled' && form('Save RSVP', async values => {
-      await putRow('event_rsvps', { event_id: event.id, user_id: ctx.user.id }, { response: values.response }, { group_id: ctx.group.id });
-      await ctx.reload();
-    }, select('My RSVP', 'response', responses, personal?.response ?? 'yes')),
-    organizer && event.status !== 'cancelled' && ctx.roster.length > 0 && form('Save guest assignment', async values => {
-      await putRow('event_attendees', { event_id: event.id, user_id: values.user }, { required: values.required === 'true' }, { group_id: ctx.group.id });
-      await ctx.reload();
-    }, select('Family member', 'user', ctx.roster.map(member => [member.user_id, ctx.name(member.user_id)])),
-    select('Attendance', 'required', [['false', 'Optional'], ['true', 'Required']])));
+    node('div', { className: 'rsvp-counts' }, counts));
 }
 
-function dependentRsvps(ctx, event, dependents, rsvps, shared) {
-  if (!dependents.length && !shared.length) return [];
-  return [card('Household RSVPs',
-    shared.map(row => node('p', {}, row.display_name + ' · ' + responses.find(([value]) => value === row.response)[1])),
-    dependents.map(dependent => {
-      const response = rsvps.find(reply => reply.dependent_id === dependent.id)?.response;
-      const key = { event_id: event.id, dependent_id: dependent.id };
-      const label = responses.find(([value]) => value === response)?.[1] ?? 'Awaiting RSVP';
-      return node('article', { className: 'subcard' },
-        node('h3', {}, dependent.display_name), node('p', { className: 'muted' }, label),
-        event.status !== 'cancelled' && form('Save household RSVP', async values => {
-          await putRow('dependent_rsvps', key, { response: values.response }, { group_id: ctx.group.id });
-          await ctx.reload();
-        }, select('RSVP for ' + dependent.display_name, 'response', responses, response ?? 'yes')),
-        response && button('Clear RSVP', ctx.action(async () => {
-          await deleteRow('dependent_rsvps', key);
-          await ctx.reload();
-        })));
-    }))];
-}
-
-function suppliesCard(ctx, event, organizer, items, pledges) {
-  const eventKey = { group_id: ctx.group.id, event_id: event.id };
+function contributionsCard(ctx, event, households, contributions) {
+  const { picker, preferred } = householdChoice(ctx, households);
   const active = event.status !== 'cancelled';
-  const categories = [['food', 'Food'], ['drink', 'Drink'], ['supplies', 'Supplies'], ['other', 'Other']];
-  return card('What to bring',
-    items.length ? items.map(item => {
-      const signups = pledges.filter(pledge => pledge.item_id === item.id);
-      const supplied = signups.reduce((total, pledge) => total + pledge.quantity, 0);
-      const own = signups.find(pledge => pledge.user_id === ctx.user.id);
-      const remaining = item.quantity_needed - supplied;
-      const key = { item_id: item.id, user_id: ctx.user.id };
-      return node('article', { className: 'subcard' },
-        node('h3', {}, item.label),
-        node('p', { className: 'muted' }, supplied + ' of ' + item.quantity_needed + ' pledged' +
-          (remaining > 0 ? ' · ' + remaining + ' needed' : remaining < 0 ? ' · ' + -remaining + ' extra' : ' · covered')),
-        node('ul', {}, signups.map(pledge => node('li', {}, ctx.name(pledge.user_id) + ' · ' +
-          pledge.quantity + (pledge.note ? ' · ' + pledge.note : '')))),
-        active && form('Save my pledge', async values => {
-          await putRow('item_signups', key, { quantity: Number(values.quantity), note: values.note.trim() }, { group_id: ctx.group.id });
-          await ctx.reload();
-        }, field('Quantity', 'quantity', { type: 'number', required: true, min: 1, max: 10000, value: own?.quantity ?? 1 }),
-        field('Note', 'note', { maxLength: 500, value: own?.note ?? '' })),
-        own && button('Withdraw my pledge', ctx.action(async () => {
-          await deleteRow('item_signups', key);
-          await ctx.reload();
-        })),
-        organizer && button('Remove item', ctx.action(async () => {
-          if (!window.confirm('Remove this item and its pledges?')) return;
-          await deleteRow('event_items', { id: item.id, ...eventKey });
-          await ctx.reload();
-        })));
-    }) : node('p', {}, 'No items yet.'),
-    organizer && active && form('Add item', async values => {
-      await insertRow('event_items', { ...eventKey, label: values.label.trim(), quantity_needed: Number(values.quantity), category: values.category });
+  return card('We are bringing',
+    contributions.length ? node('ul', { className: 'records' }, contributions.map(row => node('li', {},
+      node('div', {}, node('strong', {}, row.item),
+        node('div', { className: 'muted' }, row.household_name ?? ctx.name(row.poster_id))),
+      active && row.can_manage && button('Remove', ctx.action(async () => {
+        if (!window.confirm('Remove this item from the list?')) return;
+        await deleteRow('event_contributions', { id: row.id });
+        await ctx.reload();
+      }))))) : node('p', { className: 'muted' }, 'Nothing listed yet.'),
+    active && form('Add item', async values => {
+      const item = values.item.trim();
+      if (!item) throw Error('Enter what you’re bringing.');
+      await insertRow('event_contributions', {
+        group_id: ctx.group.id, event_id: event.id, household_id: values.household ?? preferred?.id ?? null, item,
+      });
       await ctx.reload();
-    }, field('Item', 'label', { required: true, maxLength: 150 }), select('Category', 'category', categories),
-    field('Quantity needed', 'quantity', { type: 'number', required: true, min: 1, max: 10000, value: 1 })));
+    }, picker, field(preferred && !picker ? 'What ' + preferred.name + ' is bringing' : 'Item', 'item',
+      { required: true, maxLength: 750 })));
+}
+
+function eventReminder(ctx, event) {
+  const feedback = node('p', { className: 'message', role: 'status' });
+  return [button('Ping for RSVP', ctx.action(async () => {
+    const count = await rpc('ping_event_rsvps', { p_event: event.id });
+    feedback.textContent = count
+      ? 'Reminder queued for ' + count + (count === 1 ? ' person.' : ' people.')
+      : 'Everyone has answered or was pinged within the last hour.';
+  })), feedback];
 }
 
 function conflictsCard(ctx, event, conflicts) {
@@ -414,34 +355,43 @@ function conflictsCard(ctx, event, conflicts) {
 
 export async function eventPage(ctx, id) {
   const eventKey = { group_id: ctx.group.id, event_id: id };
-  const [[event], proposals, attendees, rsvps, comments, items, votes, pledges, schedules, dependents, dependentReplies, sharedReplies, conflicts] = await Promise.all([
+  const [[event], rsvps, comments, households, dependents, dependentReplies, sharedReplies, conflicts, contributions, locations] = await Promise.all([
     readTable('events', { id, group_id: ctx.group.id }),
-    ...['event_proposals', 'event_attendees', 'event_rsvps', 'event_comments', 'event_items'].map(table => readTable(table, eventKey)),
-    readTable('proposal_votes', { group_id: ctx.group.id }), readTable('item_signups', { group_id: ctx.group.id }),
-    sharedSchedules(ctx.group.id),
+    readTable('event_rsvps', eventKey), readTable('event_comments', eventKey),
+    readTable('households', { group_id: ctx.group.id }),
     readTable('dependents', { group_id: ctx.group.id }), readTable('dependent_rsvps', eventKey),
     rpc('shared_dependent_rsvps', { p_group: ctx.group.id, p_event: id }),
-    readTable('event_conflicts', eventKey),
+    readTable('event_conflicts', eventKey), rpc('event_contributions_list', { p_event: id }),
+    rpc('family_event_locations', { p_group: ctx.group.id }),
   ]);
   if (!event) throw Error('This event is no longer available.');
   const organizer = event.creator_id === ctx.user.id;
+  const canPing = organizer && event.status !== 'cancelled' && (!event.starts_at || (event.all_day
+    ? (event.ends_at ? event.ends_at.slice(0, 10) > today() : event.starts_at.slice(0, 10) >= today())
+    : new Date(event.ends_at ?? event.starts_at) >= new Date()));
+  const canDownload = event.starts_at && event.status === 'confirmed';
+  const householdResponses = [
+    ...sharedReplies,
+    ...dependents.map(dependent => ({ display_name: dependent.display_name,
+      response: dependentReplies.find(reply => reply.dependent_id === dependent.id)?.response })),
+  ];
   return [
     button('Back to calendar', () => ctx.go('events')),
     card(event.title,
-      node('p', { className: 'event-summary' }, dateRange(event), eventStatus(event.status)),
-      event.location && node('p', {}, event.location),
+      node('dl', { className: 'event-facts' },
+        node('div', {}, node('dt', {}, 'When'), node('dd', {}, dateRange(event))),
+        node('div', {}, node('dt', {}, 'Where'), node('dd', {}, event.location || 'Location to be decided'))),
+      eventStatus(event.status),
       event.description && node('p', { className: 'user-text' }, event.description),
-      node('details', {}, node('summary', {}, 'Share event'),
-        node('p', { className: 'muted' }, 'Anyone in this family can open the event after signing in.'),
-        copyableLink(eventLink(location.href, ctx.group.id, event.id), 'Event link', 'Copy event link')),
-      event.starts_at && event.status === 'confirmed' && button('Download calendar event', () => calendarFile(event)),
-      organizer && node('details', {}, node('summary', {}, 'Edit event'), eventEditor(ctx, event))),
+      canPing && eventReminder(ctx, event),
+      (organizer || canDownload) && node('details', {}, node('summary', {}, 'Event options'),
+        canDownload && button('Download calendar event', () => calendarFile(event)),
+        organizer && node('details', {}, node('summary', {}, 'Edit event'), eventEditor(ctx, event, undefined, undefined, locations)))),
+    rsvpCard(ctx, event, households, rsvps, householdResponses),
+    contributionsCard(ctx, event, households, contributions),
     conflictsCard(ctx, event, conflicts),
-    proposalsCard(ctx, event, organizer, proposals, votes, attendees, schedules),
-    attendeesCard(ctx, event, organizer, attendees, rsvps),
-    ...dependentRsvps(ctx, event, dependents, dependentReplies, sharedReplies),
-    suppliesCard(ctx, event, organizer, items, pledges),
-    card('Discussion', comments.sort((a, b) => a.created_at.localeCompare(b.created_at)).map(comment =>
+    node('details', { className: 'event-discussion' }, node('summary', {}, 'Discussion' + (comments.length ? ' (' + comments.length + ')' : '')),
+      comments.sort((a, b) => a.created_at.localeCompare(b.created_at)).map(comment =>
       node('article', { className: 'subcard' },
         node('strong', {}, ctx.name(comment.user_id)), node('p', { className: 'muted' }, dateLabel(comment.created_at)),
         node('p', { className: 'user-text' }, comment.body),

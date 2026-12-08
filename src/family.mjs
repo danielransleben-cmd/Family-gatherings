@@ -136,6 +136,11 @@ function privateHousehold(ctx, household, members, dependents) {
           await deleteRow('household_members', { household_id: household.id, user_id: ctx.user.id });
           await ctx.reload();
         })),
+      form('Save event location', async values => {
+        await rpc('save_household_event_location', { p_household: household.id, p_location: values.location.trim() });
+        await ctx.reload();
+      }, field('Event location', 'location', { maxLength: 300, value: household.event_location ?? '' }),
+      node('p', { className: 'muted' }, 'Use an address or a nickname. Everyone in this family group can choose it when planning an event. Leave it blank to remove it from the list.')),
       dependents.map(person => householdDetails(ctx, 'edit-' + person.id, 'Edit ' + person.display_name,
         form('Save name', async values => {
           await updateRow('dependents', { id: person.id }, { display_name: values.name.trim() });

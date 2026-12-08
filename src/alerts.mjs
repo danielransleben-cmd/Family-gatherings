@@ -4,10 +4,11 @@ import { button, card, dateLabel, form, node } from './ui.mjs';
 
 const categories = [
   ['conflicts', 'Reported event conflicts'],
-  ['planning', 'Event planning, proposed times, and confirmations'],
+  ['planning', 'Event planning and confirmations'],
+  ['rsvp_reminders', 'RSVP reminders'],
   ['birthdays', 'Shared birthdays in the next 7 days'],
 ];
-const defaults = { conflicts: true, planning: true, birthdays: true };
+const defaults = { conflicts: true, planning: true, birthdays: true, rsvp_reminders: true };
 
 async function preferences(user) {
   const [saved] = await readTable('notification_preferences', { user_id: user.id });
@@ -66,13 +67,15 @@ export async function loadAlerts(ctx) {
   const prefs = await preferences(ctx.user);
   const groupKey = { group_id: ctx.group.id };
   const groupParam = { p_group: ctx.group.id };
-  const [events, adults, dependents] = await Promise.all([
+  const [events, reminders, adults, dependents] = await Promise.all([
     prefs.conflicts || prefs.planning ? rpc('event_alerts', { ...groupParam, p_conflicts: prefs.conflicts, p_planning: prefs.planning }) : [],
+    prefs.rsvp_reminders ? rpc('event_rsvp_reminder_alerts', groupParam) : [],
     prefs.birthdays ? readTable('member_birthdays', { ...groupKey, share_birthday: true }) : [],
     prefs.birthdays ? rpc('shared_dependent_birthdays', groupParam) : [],
   ]);
   return [
-    ...events.filter(item => prefs[item.kind]),
+    ...[...events.filter(item => prefs[item.kind] && !item.id.startsWith('proposal:')), ...reminders]
+      .sort((a, b) => Date.parse(b.happened_at) - Date.parse(a.happened_at)),
     ...birthdayAlerts([
       ...adults.filter(row => row.user_id !== ctx.user.id).map(row => ({ ...row, display_name: ctx.name(row.user_id) })),
       ...dependents,

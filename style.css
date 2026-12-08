@@ -513,3 +513,10 @@ nav button[aria-current] { background: #f0e2c8; border-color: #d9c59f; }
 .header-alerts { margin-inline-start: auto; }
 .event-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .25rem; }
 .status-conflict { background: #f5ded8; color: #822f26; }
+.event-facts { display: grid; gap: .55rem 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+.event-facts dt { font-size: .82rem; color: var(--muted); }
+.event-facts dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.event-facts + .event-status { margin-bottom: .65rem; }
+.rsvp-actions { margin-block: .65rem; }
+.rsvp-counts { display: grid; gap: .4rem .65rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.event-discussion { margin-bottom: 1rem; background: var(--surface); }
