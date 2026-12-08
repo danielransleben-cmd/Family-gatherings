@@ -22,3 +22,6 @@ Required/optional attendee assignments, per-proposal yes/no/maybe votes and even
 
 ## Event supplies milestone
 Organizers can define food, drink and supply needs; members can pledge quantities and notes. RLS and grants configured. Extra pledges are allowed; UI should display surplus and remaining quantities. Client integration and behavioral tests pending.
+
+## Household milestone
+Household managers can maintain dependent names and optional month/day birthdays. Members can share their own month/day birthdays within a group. Birth years are deliberately not stored. Multiple adult household membership, dependent RSVPs, UI and behavioral tests remain pending.
