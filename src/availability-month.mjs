@@ -66,8 +66,8 @@ export function availabilityMonth(today, assess, name, statusLabel, {
       node('tbody', {}, monthGrid(month).map(week => node('tr', {}, week.map(date => {
         if (!date) return node('td');
         const attendees = assess(date);
-        const state = dayState(attendees);
         const items = entries(date);
+        const state = items.some(item => item.conflict) ? 'unavailable' : dayState(attendees);
         const kinds = [...new Set(items.map(item => item.kind))];
         const control = button('', () => {
           selectDay(date);

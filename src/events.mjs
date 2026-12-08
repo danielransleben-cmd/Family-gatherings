@@ -127,12 +127,14 @@ function eventStatus(status) {
   return node('span', { className: 'event-status status-' + status }, label);
 }
 
-function eventItem(ctx, event, pending) {
+function eventItem(ctx, event, pending, conflictCount = 0) {
   const row = button(event.title, () => ctx.go('event', event.id), { className: 'event-row' });
   row.replaceChildren(
     node('span', { className: 'event-info' }, node('strong', {}, event.title),
       node('span', { className: 'muted' }, dateRange(event))),
-    pending ? node('span', { className: 'event-status status-planning' }, 'RSVP needed') : eventStatus(event.status),
+    node('span', { className: 'event-badges' },
+      conflictCount > 0 && node('span', { className: 'event-status status-conflict' }, conflictCount === 1 ? '1 conflict' : conflictCount + ' conflicts'),
+      pending ? node('span', { className: 'event-status status-planning' }, 'RSVP needed') : eventStatus(event.status)),
   );
   return row;
 }
@@ -168,14 +170,19 @@ const eventColumns = 'id,title,status,starts_at,ends_at,all_day';
 
 export async function eventsPage(ctx, initial) {
   const group = { group_id: ctx.group.id };
-  const [events, assignments, replies, birthdays, dependentBirthdays, schedules] = await Promise.all([
+  const [events, assignments, replies, birthdays, dependentBirthdays, schedules, conflicts] = await Promise.all([
     readAllRows('events', group, eventColumns),
     readTable('event_attendees', { ...group, user_id: ctx.user.id }),
     readTable('event_rsvps', { ...group, user_id: ctx.user.id }),
     readTable('member_birthdays', { ...group, share_birthday: true }),
     rpc('shared_dependent_birthdays', { p_group: ctx.group.id }),
     sharedSchedules(ctx.group.id),
+    readTable('event_conflicts', group),
   ]);
+  const conflictCounts = new Map();
+  for (const conflict of conflicts) {
+    conflictCounts.set(conflict.event_id, (conflictCounts.get(conflict.event_id) ?? 0) + 1);
+  }
   events.sort((a, b) => (a.starts_at ?? '').localeCompare(b.starts_at ?? ''));
   const birthdayRows = [
     ...birthdays.map(row => ({ ...row, display_name: row.user_id === ctx.user.id ? 'My birthday' : ctx.name(row.user_id) + ' · Birthday' })),
@@ -194,8 +201,10 @@ export async function eventsPage(ctx, initial) {
     onSelect: date => { ctx.view.calendarDate = date; },
     planEvent: date => ctx.go('planner', { date }),
     entries: date => [
-      ...events.filter(event => eventOccursOn(event, date)).map(event =>
-        ({ kind: 'event', content: () => eventItem(ctx, event, pending(event)) })),
+      ...events.filter(event => eventOccursOn(event, date)).map(event => {
+        const count = conflictCounts.get(event.id) ?? 0;
+        return { kind: 'event', conflict: count > 0, content: () => eventItem(ctx, event, pending(event), count) };
+      }),
       ...birthdayRows.filter(row => row.birth_month === Number(date.slice(5, 7)) && row.birth_day === Number(date.slice(8)))
         .map(row => ({ kind: 'birthday', content: () => node('div', { className: 'calendar-birthday' }, calendarIcon('birthday'), row.display_name) })),
     ],
@@ -365,15 +374,35 @@ function suppliesCard(ctx, event, organizer, items, pledges) {
     field('Quantity needed', 'quantity', { type: 'number', required: true, min: 1, max: 10000, value: 1 })));
 }
 
+function conflictsCard(ctx, event, conflicts) {
+  const own = conflicts.find(row => row.user_id === ctx.user.id);
+  const key = { event_id: event.id, user_id: ctx.user.id };
+  return card('Event conflicts',
+    conflicts.length ? node('ul', { className: 'records' }, conflicts.map(row =>
+      node('li', {}, node('div', {}, node('strong', {}, ctx.name(row.user_id)),
+        row.note && node('p', { className: 'user-text' }, row.note))))) : null,
+    event.status !== 'cancelled' && node('details', {}, node('summary', {}, own ? 'Edit my conflict' : 'Flag a conflict'),
+      node('p', { className: 'muted' }, 'Family members can see your flag and any note you add.'),
+      form(own ? 'Update conflict' : 'Report conflict', async values => {
+        await putRow('event_conflicts', key, { note: values.note.trim() }, { group_id: ctx.group.id });
+        await ctx.reload();
+      }, node('label', {}, 'Note (optional)', node('textarea', { name: 'note', maxLength: 300, value: own?.note ?? '' })))),
+    own && button('Clear my conflict', ctx.action(async () => {
+      await deleteRow('event_conflicts', key);
+      await ctx.reload();
+    })));
+}
+
 export async function eventPage(ctx, id) {
   const eventKey = { group_id: ctx.group.id, event_id: id };
-  const [[event], proposals, attendees, rsvps, comments, items, votes, pledges, schedules, dependents, dependentReplies, sharedReplies] = await Promise.all([
+  const [[event], proposals, attendees, rsvps, comments, items, votes, pledges, schedules, dependents, dependentReplies, sharedReplies, conflicts] = await Promise.all([
     readTable('events', { id, group_id: ctx.group.id }),
     ...['event_proposals', 'event_attendees', 'event_rsvps', 'event_comments', 'event_items'].map(table => readTable(table, eventKey)),
     readTable('proposal_votes', { group_id: ctx.group.id }), readTable('item_signups', { group_id: ctx.group.id }),
     sharedSchedules(ctx.group.id),
     readTable('dependents', { group_id: ctx.group.id }), readTable('dependent_rsvps', eventKey),
     rpc('shared_dependent_rsvps', { p_group: ctx.group.id, p_event: id }),
+    readTable('event_conflicts', eventKey),
   ]);
   if (!event) throw Error('This event is no longer available.');
   const organizer = event.creator_id === ctx.user.id;
@@ -388,6 +417,7 @@ export async function eventPage(ctx, id) {
         copyableLink(eventLink(location.href, ctx.group.id, event.id), 'Event link', 'Copy event link')),
       event.starts_at && event.status === 'confirmed' && button('Download calendar event', () => calendarFile(event)),
       organizer && node('details', {}, node('summary', {}, 'Edit event'), eventEditor(ctx, event))),
+    conflictsCard(ctx, event, conflicts),
     proposalsCard(ctx, event, organizer, proposals, votes, attendees, schedules),
     attendeesCard(ctx, event, organizer, attendees, rsvps),
     ...dependentRsvps(ctx, event, dependents, dependentReplies, sharedReplies),

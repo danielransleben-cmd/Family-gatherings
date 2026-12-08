@@ -524,3 +524,8 @@ nav button[aria-current] { background: #f0e2c8; border-color: #d9c59f; }
   main:has(.family-calendar) { padding-inline: .55rem; }
   .family-calendar .availability-month-toolbar button { padding-inline: .4rem; }
 }
+
+#family-picker:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem; }
+.header-alerts { margin-inline-start: auto; }
+.event-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .25rem; }
+.status-conflict { background: #f5ded8; color: #822f26; }

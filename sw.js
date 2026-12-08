@@ -1,7 +1,7 @@
-const cacheName = 'family-gatherings-shell-16';
+const cacheName = 'family-gatherings-shell-17';
 const shell = [
   './', './index.html', './style.css', './manifest.webmanifest', './icon.svg', './icon-house-192.png', './icon-house-512.png',
-  './src/app.mjs', './src/auth.mjs', './src/calendar.mjs', './src/events.mjs', './src/event-links.mjs', './src/planned-event.mjs', './src/family.mjs',
+  './src/app.mjs', './src/alerts.mjs', './src/auth.mjs', './src/calendar.mjs', './src/events.mjs', './src/event-links.mjs', './src/planned-event.mjs', './src/family.mjs',
   './src/availability-blocks.mjs', './src/availability-month.mjs', './src/holidays.mjs', './src/schedule-options.mjs', './src/ical.mjs', './src/bulk-calendar.mjs', './src/calendar-import.mjs', './src/vendor/ical-2.2.1.mjs', './src/ui.mjs', './src/scheduling.mjs', './src/shift-conflicts.mjs',
 ];
 const shellUrls = new Set(shell.map(path => new URL(path, self.registration.scope).href));
@@ -17,4 +17,13 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET' || !shellUrls.has(event.request.url)) return;
   event.respondWith(fetch(event.request).catch(() => caches.open(cacheName).then(cache => cache.match(event.request))));
+});
+
+self.addEventListener('notificationclick', event => {
+  const group = event.notification.data?.groupId;
+  if (!group) return;
+  event.notification.close();
+  const url = new URL('./', self.registration.scope);
+  url.searchParams.set('alerts', group);
+  event.waitUntil(self.clients.openWindow(url.href));
 });

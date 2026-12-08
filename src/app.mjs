@@ -1,3 +1,4 @@
+import { alertsPage, loadAlerts, notificationSettings, pingAlerts, unreadCount } from './alerts.mjs';
 import { currentUser, login, logout, putRow, readTable, register, rpc, syncRememberedSession } from './auth.mjs';
 import { schedulePage } from './calendar.mjs';
 import { eventLink, readEventLink, withoutEventLink } from './event-links.mjs';
@@ -15,6 +16,34 @@ let pageInput;
 let groupId;
 const groupViews = new Map();
 let renderId = 0;
+let alertContext;
+let alertButton;
+let alertRequest;
+let alertItems = [];
+function refreshAlerts() {
+  const ctx = alertContext;
+  if (!ctx || alertRequest === ctx) return;
+  alertRequest = ctx;
+  loadAlerts(ctx).then(items => {
+    if (alertContext !== ctx || currentUser()?.id !== ctx.user.id) return;
+    alertItems = items;
+    updateAlertButton();
+    return pingAlerts(ctx, items);
+  }).catch(() => {}).finally(() => {
+    if (alertRequest === ctx) alertRequest = undefined;
+  });
+}
+function updateAlertButton() {
+  if (!alertButton || !alertContext) return;
+  const unread = unreadCount(alertContext, alertItems);
+  alertButton.textContent = unread ? 'Alerts (' + unread + ')' : 'Alerts';
+}
+window.setInterval(refreshAlerts, 60000);
+window.addEventListener('fg-alerts-refresh', refreshAlerts);
+window.addEventListener('online', refreshAlerts);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refreshAlerts();
+});
 function captureInvite() {
   const fragment = new URLSearchParams(location.hash.slice(1));
   const invited = fragment.get('invite');
@@ -30,9 +59,11 @@ let pendingInvite = captureInvite() || sessionStorage.getItem('fg-invite') || ''
 
 function usePageFromUrl(fallback = 'events') {
   const link = readEventLink(location.href);
-  page = pendingInvite ? 'account' : link ? 'event' : fallback;
+  const alerts = new URL(location.href).searchParams.get('alerts');
+  page = pendingInvite ? 'account' : link ? 'event' : alerts ? 'alerts' : fallback;
   pageInput = page === 'event' ? link.eventId : undefined;
   if (link) groupId = link.groupId;
+  else if (alerts) groupId = alerts;
 }
 
 usePageFromUrl();
@@ -58,6 +89,7 @@ function go(destination, input) {
   page = destination;
   pageInput = input;
   const url = destination === 'event' ? eventLink(location.href, groupId, input) : withoutEventLink(location.href);
+  url.searchParams.delete('alerts');
   if (url.href !== location.href) history.pushState(null, '', url);
   return render();
 }
@@ -96,9 +128,10 @@ function signedOutPage() {
   }, fields('new-password')))];
 }
 
-async function accountPage(user) {
+async function accountPage(user, input) {
   const key = { user_id: user.id };
-  const [profile] = await readTable('profiles', key);
+  const [[profile], notifications] = await Promise.all([readTable('profiles', key), notificationSettings(user, action)]);
+  if (input === 'notifications') return [notifications, button('Back to Account', () => go('account'))];
   return [
     card('Account', node('p', { className: 'muted' }, user.email ?? ''),
       form('Save display name', async values => {
@@ -108,6 +141,7 @@ async function accountPage(user) {
         return 'Display name saved.';
       }, field('Display name', 'display', { value: profile?.display_name ?? '', required: true, maxLength: 100 })),
       button('Sign out', signOut)),
+    notifications,
     card('Join a family', form('Accept invitation', async values => {
       const code = values.invite.trim().replace(/^.*#invite=/, '');
       groupId = await rpc('join_family_group', { p_token: code });
@@ -143,6 +177,8 @@ async function render({ keepContent = false } = {}) {
   const user = currentUser();
   app.classList.toggle('auth-view', !user);
   if (!user) {
+    alertContext = alertButton = undefined;
+    alertItems = [];
     navigation.replaceChildren();
     header.replaceChildren();
     app.replaceChildren(...signedOutPage());
@@ -177,6 +213,8 @@ async function render({ keepContent = false } = {}) {
     }));
     let content;
     if (missingEventFamily) {
+      alertContext = alertButton = undefined;
+      alertItems = [];
       content = [card('This event is in another family',
         node('p', {}, 'Ask the sender for a family invitation, then use it to join.'),
         button('Join a family', () => {
@@ -184,22 +222,34 @@ async function render({ keepContent = false } = {}) {
           return render();
         }),
         group && button('Open my calendar', () => go('events')))];
-    } else if (!group) content = await accountPage(user);
+    } else if (!group) {
+      alertContext = alertButton = undefined;
+      alertItems = [];
+      content = await accountPage(user, pageInput);
+    }
     else {
       const roster = await rpc('family_roster', { p_group: group.id });
       const names = new Map(roster.map((member, index) => [member.user_id, member.display_name || 'Member ' + (index + 1)]));
       if (!groupViews.has(group.id)) groupViews.set(group.id, {});
       const ctx = { user, group, roster, view: groupViews.get(group.id), name: key => key === user.id ? 'You' : names.get(key) ?? 'Family member',
         go, action, reload: () => render({ keepContent: true }) };
-      const pages = { events: eventsPage, event: eventPage, schedule: schedulePage,
+      if (id !== renderId) return;
+      if (alertContext?.group.id !== group.id || alertContext?.user.id !== user.id) alertItems = [];
+      alertContext = ctx;
+      alertButton = button('Alerts', () => go('alerts'), { className: 'header-alerts' });
+      header.append(alertButton);
+      updateAlertButton();
+      const pages = { events: eventsPage, event: eventPage, schedule: schedulePage, alerts: alertsPage,
         planner: eventPlannerPage, family: familyPage,
-        account: async () => [...await accountPage(user), ...await groupSettings(ctx)] };
+        account: async () => [...await accountPage(user, pageInput), ...(pageInput ? [] : await groupSettings(ctx))] };
       content = await pages[page](ctx, pageInput);
     }
     if (id === renderId) {
       const scroll = window.scrollY;
       app.replaceChildren(...content);
       if (keepContent) window.scrollTo(0, scroll);
+      else if (page === 'alerts' || pageInput === 'notifications') window.scrollTo(0, 0);
+      refreshAlerts();
     }
   } catch (error) {
     if (id !== renderId) return;

@@ -10,6 +10,8 @@ An installable family calendar and work-rotation planner. The app shell is stati
 - Create events, share links family members can open after signing in, propose times, vote, confirm a time, RSVP, discuss plans, pledge food or supplies, and download confirmed events to a calendar.
 - Import a single event or a whole calendar from .ics files with a review step. The files are read on the device. Bulk imports preserve all-day dates, add repeating events through the selected end date, and skip entries previously imported into the same family. Assigned confirmed events awaiting your RSVP show a badge in the selected day’s details.
 - Keep dependents, birthdays, and a monthly income and expense plan in Family. Household owners can give another account in the same family group access to the shared household. Opt in to placing birthdays on the wider calendar. Household adults can RSVP for dependents.
+- Report or clear a personal conflict on a planned or confirmed event. The family sees the flag on the event and the calendar date.
+- Open Alerts for reported conflicts, planning updates, and shared birthdays coming up in the next week. Configure alert types under Account → Notifications. Optional device notifications check for new alerts in the selected family while the app is open.
 - Install the app shell from a supported browser. The service worker caches static application files only. The app needs a connection to read or change family records.
 
 ## Run and verify
@@ -23,7 +25,7 @@ python3 -m http.server 8000
 
 Open `http://localhost:8000/`. The static app points to the existing Supabase project. Keep production family records and all privileged keys out of this public repository. The configured Supabase publishable key identifies the project and is intended for client-side use. Database roles, row-level security, and authenticated family membership enforce record access. Reenter any rotation from the original local-only prototype under the correct account and family.
 
-The applied SQL changes are in `database/`. Apply the schema files in this order for a clean project: initial private scheduling, private group invites, event planning, event participation, item sign-ups, households and birthdays, advanced schedule storage, family app integration, dependent RSVPs, availability blocks, calendar import, shared family invites, availability block editing, and private households. The private-households migration retains adult birthdays previously shared and keeps existing dependent birthdays private until a household adult opts in. Run `database/test_family_access.sql` through a database owner session to verify family isolation. It creates synthetic fixtures in a transaction and rolls them back. It checks outsider and anonymous access, single-use invites, reusable invite acceptance, revocation and expiry, owner-only actions, member RSVPs, household access and revocation, birthday sharing, atomic rotation saves, ownership of availability blocks, and duplicate-safe calendar imports.
+The applied SQL changes are in `database/`. Apply the schema files in this order for a clean project: initial private scheduling, private group invites, event planning, event participation, item sign-ups, households and birthdays, advanced schedule storage, family app integration, dependent RSVPs, availability blocks, calendar import, shared family invites, availability block editing, private households, and event conflicts and alerts. The private-households migration retains adult birthdays previously shared and keeps existing dependent birthdays private until a household adult opts in. Run `database/test_family_access.sql` through a database owner session to verify family isolation. It creates synthetic fixtures in a transaction and rolls them back. It checks outsider and anonymous access, single-use invites, reusable invite acceptance, revocation and expiry, owner-only actions, member RSVPs, household access and revocation, birthday sharing, atomic rotation saves, ownership of availability blocks, and duplicate-safe calendar imports.
 
 ## Production rollout
 
@@ -38,7 +40,7 @@ At this checkpoint, Supabase migrations and the rollback-only family access test
 ## Remaining work
 
 - Verify real-account enrollment and configure password recovery after choosing the zero-cost confirmation delivery path.
-- Add a schedule screenshot import preview and notification preferences and delivery outside the app.
+- Add a schedule screenshot import preview and background push delivery.
 - Continue member access management, database policy regressions, small-device and iOS checks, and performance improvements. Bump the service worker cache version whenever the cached asset list or offline shell changes.
 
 ## Bundled calendar parser
