@@ -20,7 +20,7 @@ node --test
 python3 -m http.server 8000
 ```
 
-Open `http://localhost:8000/`. The static app points to the existing Supabase project. Keep production family records and all privileged keys out of this public repository. The configured Supabase publishable key identifies the project and is intended for client-side use. Database roles, row-level security, and authenticated family membership enforce record access.
+Open `http://localhost:8000/`. The static app points to the existing Supabase project. Keep production family records and all privileged keys out of this public repository. The configured Supabase publishable key identifies the project and is intended for client-side use. Database roles, row-level security, and authenticated family membership enforce record access. Reenter any rotation from the original local-only prototype under the correct account and family.
 
 The applied SQL changes are in `database/`. Apply the schema files in this order for a clean project: initial private scheduling, private group invites, event planning, event participation, item sign-ups, households and birthdays, advanced schedule storage, family app integration, and dependent RSVPs. Run `database/test_family_access.sql` through a database owner session to verify family isolation. It creates synthetic fixtures in a transaction and rolls them back. It checks outsider and anonymous access, invite reuse, owner-only actions, member RSVPs, and atomic rotation saves.
 

@@ -1,5 +1,5 @@
 import { deleteRow, putRow, readTable, rpc } from './auth.mjs';
-import { availability, rankDates, statuses } from './scheduling.mjs';
+import { availability, rankDates } from './scheduling.mjs';
 import { shiftConflicts } from './shift-conflicts.mjs';
 import { button, card, field, form, node, select } from './ui.mjs';
 
@@ -46,14 +46,6 @@ export async function sharedSchedules(groupId) {
   return users;
 }
 
-function oldSchedule() {
-  try {
-    const value = JSON.parse(localStorage.getItem('fg-schedule'));
-    if (value?.anchor && value.rotation?.length && value.rotation.every(status => statuses.includes(status))) return value;
-  } catch {}
-  return null;
-}
-
 function dayEditor(container, entries) {
   container.replaceChildren();
   const add = (status, shift) => {
@@ -75,7 +67,7 @@ function dayEditor(container, entries) {
 
 export async function schedulePage(ctx) {
   const own = (await sharedSchedules(ctx.group.id)).get(ctx.user.id);
-  const schedule = own?.rotation ? own : oldSchedule() ?? { anchor: today(), rotation: ['unavailable', 'available'] };
+  const schedule = own?.rotation ? own : { anchor: today(), rotation: ['unavailable', 'available'] };
   const rows = node('div', { className: 'cycle-days' });
   const addDay = dayEditor(rows, schedule);
   const ownKeys = { group_id: ctx.group.id, user_id: ctx.user.id };

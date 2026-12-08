@@ -15,7 +15,7 @@ let groupId;
 let renderId = 0;
 const fragment = new URLSearchParams(location.hash.slice(1));
 const invited = fragment.get('invite');
-if (invited) sessionStorage.setItem('fg-invite', invited);
+if (/^[0-9a-f]{64}$/.test(invited ?? '')) sessionStorage.setItem('fg-invite', invited);
 let pendingInvite = sessionStorage.getItem('fg-invite') ?? '';
 if (invited || fragment.has('access_token') || fragment.has('error_code')) {
   history.replaceState(null, '', location.pathname + location.search);
@@ -83,6 +83,8 @@ async function accountPage(user) {
 
 async function signOut() {
   groupId = undefined;
+  pendingInvite = '';
+  sessionStorage.removeItem('fg-invite');
   try { await logout(); } catch {}
   await go('account');
 }
