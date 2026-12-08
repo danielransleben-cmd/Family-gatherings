@@ -7,6 +7,7 @@ An installable family calendar and work-rotation planner. The app shell is stati
 - Sign in, create family groups, and join through a single-use invitation that expires after seven days.
 - Save work rotations with timed and overnight shifts, tentative overtime, date exceptions, and employer holidays. Rank possible dates using the availability of required and optional guests.
 - Create events, propose times, vote, confirm a time, RSVP, discuss plans, pledge food or supplies, and download confirmed events to a calendar.
+- Import individual events from an .ics file with a review step. The file is read on the device. Assigned confirmed events awaiting your RSVP appear at the top of the calendar.
 - Share month/day birthdays and manage household dependents.
 - Install the app shell from a supported browser. The service worker caches static application files only. The app needs a connection to read or change family records.
 
@@ -31,11 +32,11 @@ The applied SQL changes are in `database/`. Apply the schema files in this order
 4. Verify two real family accounts in separate sessions. Create a group, join through a one-time invitation, schedule and confirm an event, and RSVP from the invited account. Verify an unrelated account sees zero family data.
 5. On Android Chrome, use **Install app** or the browser menu. On iPhone Safari, use **Share → Add to Home Screen**.
 
-At this checkpoint, Supabase migrations are applied. GitHub Pages still needs repository administration access to enable it. The production URL and real-device installation remain to be verified.
+At this checkpoint, Supabase migrations and the rollback-only family access test passed. A mobile Chromium smoke test with mocked API responses exercised the main screens and verified the manifest, installability, and offline shell. GitHub Pages still needs repository administration access to enable it. The production URL and real-device installation remain to be verified.
 
 ## Remaining work
 
 - Verify real-account enrollment and configure password recovery after choosing the zero-cost confirmation delivery path.
-- Add import previews for calendar files and schedule screenshots, plus notification preferences and delivery.
+- Add a schedule screenshot import preview, bulk or recurring calendar import options if needed, and notification preferences and delivery outside the app.
 - Add shared adult household management and dependent RSVPs.
 - Continue member access management, database policy regressions, small-device and iOS checks, and performance improvements. Bump the service worker cache version whenever the cached asset list or offline shell changes.

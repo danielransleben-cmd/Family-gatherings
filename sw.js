@@ -1,8 +1,8 @@
-const cacheName = 'family-gatherings-shell-1';
+const cacheName = 'family-gatherings-shell-2';
 const shell = [
   './', './index.html', './style.css', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
   './src/app.mjs', './src/auth.mjs', './src/calendar.mjs', './src/events.mjs', './src/family.mjs',
-  './src/ui.mjs', './src/scheduling.mjs', './src/shift-conflicts.mjs',
+  './src/ical.mjs', './src/ui.mjs', './src/scheduling.mjs', './src/shift-conflicts.mjs',
 ];
 const shellUrls = new Set(shell.map(path => new URL(path, self.registration.scope).href));
 

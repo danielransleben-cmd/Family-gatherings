@@ -1,5 +1,6 @@
 import { deleteRow, insertRow, putRow, readTable, updateRow } from './auth.mjs';
 import { intervalAvailability, sharedSchedules } from './calendar.mjs';
+import { parseCalendar } from './ical.mjs';
 import { button, card, dateLabel, eventTimes, field, form, localInput, node, select } from './ui.mjs';
 
 const responses = [['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']];
@@ -16,7 +17,7 @@ function dateFields(event = {}) {
     field('Ends', 'end', { type: 'datetime-local', value: localInput(event.ends_at) }));
 }
 
-function eventEditor(ctx, event) {
+function eventEditor(ctx, event, draft = event) {
   return form(event ? 'Save event' : 'Create event', async values => {
     const details = {
       title: values.title.trim(), description: values.description.trim(), location: values.location.trim(),
@@ -31,10 +32,10 @@ function eventEditor(ctx, event) {
     const [created] = await insertRow('events', { ...details, group_id: ctx.group.id, creator_id: ctx.user.id });
     return ctx.go('event', created.id);
   },
-  field('Event name', 'title', { value: event?.title ?? '', required: true, maxLength: 150 }),
-  field('Location', 'location', { value: event?.location ?? '', maxLength: 300 }),
-  node('label', {}, 'Details', node('textarea', { name: 'description', maxLength: 4000, value: event?.description ?? '' })),
-  dateFields(event), select('Status', 'status', event ? eventStatuses : eventStatuses.slice(0, 2), event?.status ?? 'planning'));
+  field('Event name', 'title', { value: draft?.title ?? '', required: true, maxLength: 150 }),
+  field('Location', 'location', { value: draft?.location ?? '', maxLength: 300 }),
+  node('label', {}, 'Details', node('textarea', { name: 'description', maxLength: 4000, value: draft?.description ?? '' })),
+  dateFields(draft), select('Status', 'status', event ? eventStatuses : eventStatuses.slice(0, 2), event?.status ?? 'planning'));
 }
 
 function calendarFile(event) {
@@ -51,20 +52,69 @@ function calendarFile(event) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function importCalendar(ctx) {
+  const preview = node('div');
+  const input = node('input', { type: 'file', accept: '.ics,text/calendar' });
+  const status = node('p', { className: 'message' });
+  status.setAttribute('role', 'status');
+  let selection = 0;
+  input.onchange = async () => {
+    const revision = ++selection;
+    preview.replaceChildren();
+    status.textContent = '';
+    const [file] = input.files;
+    if (!file) return;
+    try {
+      if (file.size > 524288) throw Error('Choose a calendar file smaller than 512 KB.');
+      const drafts = parseCalendar(await file.text());
+      if (revision !== selection) return;
+      const editor = node('div');
+      const show = index => {
+        const draft = drafts[index];
+        editor.replaceChildren(...[
+          draft.error ? node('p', { className: 'message' }, draft.error + ' Choose a time below.') : null,
+          draft.recurring ? node('p', {}, 'This file has a repeating event. You can import this occurrence.') : null,
+          draft.allDay ? node('p', {}, 'This all-day entry uses midnight. Adjust the times if needed.') : null,
+          eventEditor(ctx, undefined, draft),
+        ].filter(Boolean));
+      };
+      const picker = select('Event to review', 'import-selection', drafts.map((draft, index) =>
+        [String(index), draft.title || 'Untitled event ' + (index + 1)]));
+      picker.onchange = event => show(Number(event.target.value));
+      show(0);
+      preview.append(picker, editor);
+    } catch (error) {
+      if (revision === selection) status.textContent = error.message;
+    }
+  };
+  return node('details', {}, node('summary', {}, 'Import from a calendar file'),
+    node('p', { className: 'muted' }, 'Review one event from an .ics file and choose what to share with this family.'),
+    node('label', {}, 'Calendar file', input), status, preview);
+}
+
 export async function eventsPage(ctx) {
-  const events = await readTable('events', { group_id: ctx.group.id });
+  const group = { group_id: ctx.group.id };
+  const [events, assignments, replies] = await Promise.all([
+    readTable('events', group),
+    readTable('event_attendees', { ...group, user_id: ctx.user.id }),
+    readTable('event_rsvps', { ...group, user_id: ctx.user.id }),
+  ]);
   events.sort((a, b) => (a.starts_at ?? '9999').localeCompare(b.starts_at ?? '9999'));
   const day = new Date();
   day.setHours(0, 0, 0, 0);
   const upcoming = events.filter(event => event.status !== 'cancelled' && (!event.starts_at || new Date(event.ends_at ?? event.starts_at) >= day));
   const archive = events.filter(event => !upcoming.includes(event)).reverse();
+  const assigned = new Set(assignments.map(row => row.event_id));
+  const replied = new Set(replies.map(row => row.event_id));
+  const awaitingRsvp = upcoming.filter(event => event.status === 'confirmed' && assigned.has(event.id) && !replied.has(event.id));
   const list = items => node('ul', { className: 'event-list' }, items.map(event =>
     node('li', {}, button(event.title, () => ctx.go('event', event.id), { className: 'text-button' }),
       node('div', { className: 'muted' }, dateRange(event) + ' · ' + event.status))));
   return [
+    ...(awaitingRsvp.length ? [card('Awaiting your RSVP', list(awaitingRsvp))] : []),
     card('Family calendar', upcoming.length ? list(upcoming) : node('p', {}, 'No upcoming events. Create one below.'),
       archive.length > 0 && node('details', {}, node('summary', {}, 'Past and cancelled events'), list(archive))),
-    card('New event', eventEditor(ctx)),
+    card('New event', eventEditor(ctx), importCalendar(ctx)),
   ];
 }
 
