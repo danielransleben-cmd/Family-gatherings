@@ -1,5 +1,5 @@
 import { deleteRow, insertRow, putRow, readTable, rpc } from './auth.mjs';
-import { button, card, dateLabel, field, form, node } from './ui.mjs';
+import { button, card, copyableLink, dateLabel, field, form, node } from './ui.mjs';
 
 function birthdayFields(existing) {
   return node('div', { className: 'form-grid' },
@@ -23,18 +23,7 @@ function labelDate(row) {
 function inviteShare(code, label, copyLabel) {
   const link = new URL('./', location.href);
   link.hash = 'invite=' + code;
-  const status = node('p', { className: 'message' });
-  status.setAttribute('role', 'status');
-  return [
-    field(label, 'invitation-link', { value: link.href, readOnly: true }),
-    button(copyLabel, async () => {
-      try {
-        await navigator.clipboard.writeText(link.href);
-        status.textContent = 'Copied.';
-      } catch { status.textContent = 'Select the invitation link above to copy it.'; }
-    }),
-    status,
-  ];
+  return copyableLink(link, label, copyLabel);
 }
 
 function invitationsCard(ctx, initial) {

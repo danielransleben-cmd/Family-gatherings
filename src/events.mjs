@@ -1,8 +1,10 @@
 import { deleteRow, insertRow, putRow, readAllRows, readTable, updateRow } from './auth.mjs';
 import { intervalAvailability, sharedSchedules } from './calendar.mjs';
 import { calendarImport } from './calendar-import.mjs';
+import { eventLink } from './event-links.mjs';
+import { plannedEventTimes } from './planned-event.mjs';
 import { parseCalendar } from './ical.mjs';
-import { button, card, dateLabel, eventTimes, field, form, localInput, node, select } from './ui.mjs';
+import { button, card, copyableLink, dateLabel, eventTimes, field, form, localInput, node, select } from './ui.mjs';
 
 const responses = [['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']];
 const eventStatuses = [['planning', 'Planning'], ['confirmed', 'Confirmed'], ['cancelled', 'Cancelled']];
@@ -28,13 +30,24 @@ function dateFields(event = {}) {
     field('Ends', 'end', { type: 'datetime-local', value: localInput(event.ends_at) }));
 }
 
-function eventEditor(ctx, event, draft = event) {
+function plannedDateFields(plan) {
+  return [
+    node('div', { className: 'form-grid' },
+      field('Event date', 'date', { type: 'date', required: true, value: plan.date }),
+      field('Start time', 'start', { type: 'time', required: true, value: plan.from ?? '' }),
+      field('End time (optional)', 'end', { type: 'time', value: plan.to ?? '' })),
+    node('p', { className: 'muted' }, 'An earlier end time finishes the next day.'),
+  ];
+}
+
+function eventEditor(ctx, event, draft = event, plan) {
   return form(event ? 'Save event' : 'Create event', async values => {
     const start = event?.all_day ? values.start + 'T00:00:00Z' : values.start;
     const end = event?.all_day && values.end ? values.end + 'T00:00:00Z' : values.end;
     const details = {
       title: values.title.trim(), description: values.description.trim(), location: values.location.trim(),
-      status: values.status, ...eventTimes(start, end),
+      status: values.status,
+      ...(plan ? plannedEventTimes(values.date, start, end) : eventTimes(start, end)),
     };
     if (!details.title) throw Error('Enter an event name.');
     if (details.status === 'confirmed' && !details.starts_at) throw Error('Choose a start time to confirm an event.');
@@ -48,7 +61,14 @@ function eventEditor(ctx, event, draft = event) {
   field('Event name', 'title', { value: draft?.title ?? '', required: true, maxLength: 150 }),
   field('Location', 'location', { value: draft?.location ?? '', maxLength: 300 }),
   node('label', {}, 'Details', node('textarea', { name: 'description', maxLength: 4000, value: draft?.description ?? '' })),
-  dateFields(draft), select('Status', 'status', event ? eventStatuses : eventStatuses.slice(0, 2), event?.status ?? 'planning'));
+  plan ? plannedDateFields(plan) : dateFields(draft), select('Status', 'status', event ? eventStatuses : eventStatuses.slice(0, 2), event?.status ?? 'planning'));
+}
+
+export function plannedEventPage(ctx, plan) {
+  return [
+    button('Back to Find dates', () => ctx.go('planner', plan)),
+    card('New event', eventEditor(ctx, undefined, undefined, plan)),
+  ];
 }
 
 function calendarFile(event) {
@@ -316,6 +336,9 @@ export async function eventPage(ctx, id) {
       node('p', { className: 'event-summary' }, dateRange(event), eventStatus(event.status)),
       event.location && node('p', {}, event.location),
       event.description && node('p', { className: 'user-text' }, event.description),
+      node('details', {}, node('summary', {}, 'Share event'),
+        node('p', { className: 'muted' }, 'Anyone in this family can open the event after signing in.'),
+        copyableLink(eventLink(location.href, ctx.group.id, event.id), 'Event link', 'Copy event link')),
       event.starts_at && event.status === 'confirmed' && button('Download calendar event', () => calendarFile(event)),
       organizer && node('details', {}, node('summary', {}, 'Edit event'), eventEditor(ctx, event))),
     proposalsCard(ctx, event, organizer, proposals, votes, attendees, schedules),

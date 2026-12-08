@@ -5,9 +5,9 @@ An installable family calendar and work-rotation planner. The app shell is stati
 ## What works in the app
 
 - Sign in, create family groups, and join through either a single-use invite or a reusable group-chat link. Both expire after seven days. Family owners can replace or revoke a group link without removing existing members.
-- Save work rotations with timed and overnight shifts, tentative overtime, date exceptions, and employer holidays. Browse all-day availability in a month view, tap a day for attendance details, or rank dates for specific hours.
+- Save work rotations with timed and overnight shifts, tentative overtime, date exceptions, and employer holidays. Browse all-day availability in a month view, tap a day for attendance details, or rank dates for specific hours. Start an event from a selected day or ranked time slot.
 - Block single dates, date ranges, or selected weekends each month. Kids-away entries are separate from adult availability and can be included in planner searches.
-- Create events, propose times, vote, confirm a time, RSVP, discuss plans, pledge food or supplies, and download confirmed events to a calendar.
+- Create events, share links family members can open after signing in, propose times, vote, confirm a time, RSVP, discuss plans, pledge food or supplies, and download confirmed events to a calendar.
 - Import a single event or a whole calendar from .ics files with a review step. The files are read on the device. Bulk imports preserve all-day dates, add repeating events through the selected end date, and skip entries previously imported into the same family. Assigned confirmed events awaiting your RSVP appear at the top of the calendar.
 - Share month/day birthdays and manage household dependents. Household managers can RSVP for dependents.
 - Install the app shell from a supported browser. The service worker caches static application files only. The app needs a connection to read or change family records.

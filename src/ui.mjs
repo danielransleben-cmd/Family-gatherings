@@ -60,6 +60,21 @@ export function card(title, ...children) {
   return node('section', {}, node('h2', { textContent: title }), children);
 }
 
+export function copyableLink(url, label, copyLabel) {
+  const status = node('p', { className: 'message' });
+  status.setAttribute('role', 'status');
+  return [
+    field(label, 'share-link', { value: url.href, readOnly: true }),
+    button(copyLabel, async () => {
+      try {
+        await navigator.clipboard.writeText(url.href);
+        status.textContent = 'Copied.';
+      } catch { status.textContent = 'Select the link above to copy it.'; }
+    }),
+    status,
+  ];
+}
+
 export function dateLabel(date) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(date));
 }

@@ -373,7 +373,7 @@ function plannerStatus(person) {
   return statusLabels.find(([key]) => key === person.status)?.[1] ?? person.status;
 }
 
-export async function plannerPage(ctx) {
+export async function plannerPage(ctx, plan) {
   const schedules = await sharedSchedules(ctx.group.id);
   const results = node('ol', { className: 'planner-results' });
   const report = node('p', { className: 'message' });
@@ -389,7 +389,10 @@ export async function plannerPage(ctx) {
     required: person.required,
     ...dateAssessment(date, schedules.get(person.user_id), includeKids.checked),
   }));
-  const calendar = availabilityMonth(today(), assessDate, ctx.name, plannerStatus);
+  const calendar = availabilityMonth(today(), assessDate, ctx.name, plannerStatus, {
+    initialDate: plan?.date,
+    planEvent: date => ctx.go('new-event', { date }),
+  });
   const filters = node('fieldset', { className: 'schedule-fieldset availability-filters' },
     node('legend', {}, 'Planning filters'),
     node('label', { className: 'check' }, includeKids, 'Include kids’ availability'),
@@ -413,16 +416,17 @@ export async function plannerPage(ctx) {
             return { date, attendees, ...ranking(attendees) };
           }).sort(compareOptions);
         results.replaceChildren(...dates.slice(0, 31).map(({ date, attendees, available }) =>
-          node('li', {}, node('strong', {}, date + ' · ' + available + ' available'), node('ul', {}, attendees.map(person =>
-            node('li', {}, ctx.name(person.id) + ' · ' + plannerStatus(person)))))));
+          node('li', {}, node('strong', {}, date + ' · ' + available + ' available'),
+            node('ul', {}, attendees.map(person => node('li', {}, ctx.name(person.id) + ' · ' + plannerStatus(person)))),
+            button('Plan this date', () => ctx.go('new-event', { date, from: values.from, to: values.to })))));
         report.textContent = '';
         return dates.length > 31 ? 'Showing the 31 highest-ranked dates.' : '';
       },
       node('div', { className: 'form-grid' },
-        field('From date', 'start', { type: 'date', required: true, value: today() }),
-        field('To date', 'end', { type: 'date', required: true, value: today() }),
-        field('Event start (' + timeZone + ')', 'from', { type: 'time' }),
-        field('Event end', 'to', { type: 'time' }))),
+        field('From date', 'start', { type: 'date', required: true, value: plan?.date ?? today() }),
+        field('To date', 'end', { type: 'date', required: true, value: plan?.date ?? today() }),
+        field('Event start (' + timeZone + ')', 'from', { type: 'time', value: plan?.from ?? '' }),
+        field('Event end', 'to', { type: 'time', value: plan?.to ?? '' }))),
       report, results),
   ];
 }

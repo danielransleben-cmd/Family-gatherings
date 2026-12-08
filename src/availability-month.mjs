@@ -36,9 +36,9 @@ function mark(state) {
   return icon;
 }
 
-export function availabilityMonth(today, assess, name, statusLabel) {
-  let month = today.slice(0, 7);
-  let selected = today;
+export function availabilityMonth(today, assess, name, statusLabel, { initialDate = today, planEvent } = {}) {
+  let month = initialDate.slice(0, 7);
+  let selected = initialDate;
   let days;
   const heading = node('h3', { className: 'availability-month-title' });
   heading.setAttribute('aria-live', 'polite');
@@ -59,6 +59,7 @@ export function availabilityMonth(today, assess, name, statusLabel) {
       node('p', { className: 'availability-' + day.state }, mark(day.state), ' ' + labels[day.state]),
       node('ul', { className: 'availability-attendees' }, day.attendees.map(person =>
         node('li', {}, node('strong', {}, name(person.id)), node('span', {}, statusLabel(person))))),
+      ...(planEvent ? [button('Plan an event on this date', () => planEvent(date))] : []),
     );
   };
 
