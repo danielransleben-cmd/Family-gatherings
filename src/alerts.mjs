@@ -67,13 +67,15 @@ export async function loadAlerts(ctx) {
   const prefs = await preferences(ctx.user);
   const groupKey = { group_id: ctx.group.id };
   const groupParam = { p_group: ctx.group.id };
-  const [events, reminders, adults, dependents] = await Promise.all([
+  const [events, reminders, adults, dependents, notices] = await Promise.all([
     prefs.conflicts || prefs.planning ? rpc('event_alerts', { ...groupParam, p_conflicts: prefs.conflicts, p_planning: prefs.planning }) : [],
     prefs.rsvp_reminders ? rpc('event_rsvp_reminder_alerts', groupParam) : [],
     prefs.birthdays ? readTable('member_birthdays', { ...groupKey, share_birthday: true }) : [],
     prefs.birthdays ? rpc('shared_dependent_birthdays', groupParam) : [],
+    readTable('scheduled_family_notices', groupKey),
   ]);
   return [
+    ...notices.map(notice => ({ ...notice, id: 'notice:' + notice.id, kind: 'family_notice', happened_at: notice.starts_at })),
     ...[...events.filter(item => prefs[item.kind] && !item.id.startsWith('proposal:')), ...reminders]
       .sort((a, b) => Date.parse(b.happened_at) - Date.parse(a.happened_at)),
     ...birthdayAlerts([
@@ -172,7 +174,8 @@ export async function alertsPage(ctx) {
     list.replaceChildren(...items.map(item => {
       const entry = button('', ctx.action(async () => {
         saveGroupState(ctx, 'seen', previous => [...new Set([item.id, ...previous])].slice(0, 350));
-        if (item.event_id) await ctx.go('event', item.event_id);
+        if (item.kind === 'family_notice') await ctx.go('schedule');
+        else if (item.event_id) await ctx.go('event', item.event_id);
         else await ctx.go('events', item.date);
       }), { className: 'event-row' });
       entry.append(node('span', { className: 'event-info' }, node('strong', {}, item.title),

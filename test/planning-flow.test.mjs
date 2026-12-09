@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { eventLink, readEventLink, withoutEventLink } from '../src/event-links.mjs';
-import { eventOccursOn } from '../src/events.mjs';
+import { eventOccursOn, nextCalendarEvent } from '../src/events.mjs';
 import { plannerEventTiming, plannedEventTimes } from '../src/planned-event.mjs';
 
 const family = '8cd60ea7-486a-46de-b8c9-c738c478466e';
@@ -50,4 +50,25 @@ test('the calendar shows all-day spans and local overnight events on the right d
   assert.equal(eventOccursOn(timed, '2026-12-08'), true);
   assert.equal(eventOccursOn(timed, '2026-12-09'), true);
   assert.equal(eventOccursOn({ ...timed, status: 'cancelled' }, '2026-12-09'), false);
+});
+
+
+test('the next event skips past and cancelled events and can fall in a later month', () => {
+  const now = new Date('2026-12-29T18:00');
+  const future = { status: 'planning', starts_at: new Date('2027-01-02T18:00').toISOString() };
+  const events = [
+    { status: 'confirmed', starts_at: new Date('2027-01-08T18:00').toISOString() },
+    { status: 'cancelled', starts_at: new Date('2026-12-30T18:00').toISOString() },
+    future,
+    { status: 'confirmed', starts_at: new Date('2026-12-29T09:00').toISOString() },
+    { status: 'planning', starts_at: null },
+  ];
+  assert.equal(nextCalendarEvent(events, now), future);
+  assert.equal(nextCalendarEvent(events, new Date('2027-02-01T00:00')), undefined);
+});
+
+test('an all-day event on the current date is still eligible for the calendar preview', () => {
+  const now = new Date('2026-12-29T18:00');
+  const allDay = { status: 'confirmed', all_day: true, starts_at: '2026-12-29T00:00:00Z' };
+  assert.equal(nextCalendarEvent([allDay], now), allDay);
 });

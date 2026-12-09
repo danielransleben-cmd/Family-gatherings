@@ -126,6 +126,14 @@ function privateHousehold(ctx, household, members, dependents) {
         await ctx.reload();
       }, select('Family member', 'account', available.map(row => [row.user_id, ctx.name(row.user_id)])))
         : node('p', {}, 'Invite their account to the family group from Account first.')),
+    householdDetails(ctx, 'event-location-' + household.id,
+      household.event_location ? 'Edit house location' : 'Add house location',
+      household.event_location && node('p', {}, household.event_location),
+      form('Save location', async values => {
+        await rpc('save_household_event_location', { p_household: household.id, p_location: values.location.trim() });
+        await ctx.reload();
+      }, field('House location', 'location', { maxLength: 300, value: household.event_location ?? '' }),
+      node('p', { className: 'muted' }, 'An address or nickname appears in this family’s event location menu. Clear the field to remove it.'))),
     householdDetails(ctx, 'settings-' + household.id, 'Household settings',
       owner ? form('Rename household', async values => {
         await updateRow('households', { id: household.id }, { name: values.name.trim() });
@@ -136,11 +144,6 @@ function privateHousehold(ctx, household, members, dependents) {
           await deleteRow('household_members', { household_id: household.id, user_id: ctx.user.id });
           await ctx.reload();
         })),
-      form('Save event location', async values => {
-        await rpc('save_household_event_location', { p_household: household.id, p_location: values.location.trim() });
-        await ctx.reload();
-      }, field('Event location', 'location', { maxLength: 300, value: household.event_location ?? '' }),
-      node('p', { className: 'muted' }, 'Use an address or a nickname. Everyone in this family group can choose it when planning an event. Leave it blank to remove it from the list.')),
       dependents.map(person => householdDetails(ctx, 'edit-' + person.id, 'Edit ' + person.display_name,
         form('Save name', async values => {
           await updateRow('dependents', { id: person.id }, { display_name: values.name.trim() });
@@ -189,8 +192,9 @@ export async function familyPage(ctx) {
     card(households.length ? 'Another household' : 'Your household',
       node('details', { open: !households.length }, node('summary', {}, 'Create household'),
         form('Create household', async values => {
-          await insertRow('households', { ...filters, manager_id: ctx.user.id, name: values.name.trim() });
+          await insertRow('households', { ...filters, manager_id: ctx.user.id, name: values.name.trim(), event_location: values.location.trim() });
           await ctx.reload();
-        }, field('Household name', 'name', { required: true, maxLength: 100 })))),
+        }, field('Household name', 'name', { required: true, maxLength: 100 }),
+        field('House location (optional)', 'location', { maxLength: 300 })))),
   ];
 }

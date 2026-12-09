@@ -1,6 +1,6 @@
 import { deleteRow, insertRow, putRow, readAllRows, readTable, rpc, updateRow } from './auth.mjs';
 import { dateAssessment, dateRanking, plannerStatus, sharedSchedules, today } from './calendar.mjs';
-import { availabilityMonth, calendarIcon } from './availability-month.mjs';
+import { availabilityMonth, calendarIcon } from './availability-month.mjs?v=23';
 import { calendarImport } from './calendar-import.mjs';
 import { plannerEventTiming } from './planned-event.mjs';
 import { parseCalendar } from './ical.mjs';
@@ -186,6 +186,22 @@ export function eventOccursOn(event, date) {
   return eventStart < end && (eventStart >= start || Boolean(event.ends_at && new Date(event.ends_at) > start));
 }
 
+export function nextCalendarEvent(events, now = new Date()) {
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  let next;
+  let startsSoonest = Infinity;
+  for (const event of events) {
+    if (!event.starts_at || event.status === 'cancelled') continue;
+    const starts = Date.parse(event.all_day ? event.starts_at.slice(0, 10) + 'T00:00' : event.starts_at);
+    if (starts >= (event.all_day ? midnight : now) && starts < startsSoonest) {
+      startsSoonest = starts;
+      next = event;
+    }
+  }
+  return next;
+}
+
 const eventColumns = 'id,title,status,starts_at,ends_at,all_day';
 
 export async function eventsPage(ctx, initial) {
@@ -212,10 +228,16 @@ export async function eventsPage(ctx, initial) {
   const pending = event => event.status === 'confirmed' && !replied.has(event.id)
     && (event.all_day ? (event.ends_at ? event.ends_at.slice(0, 10) > day : event.starts_at.slice(0, 10) >= day)
       : new Date(event.ends_at ?? event.starts_at) >= new Date(day + 'T00:00'));
+  const upcoming = nextCalendarEvent(events);
   const calendar = availabilityMonth(day, date => ctx.roster.map(person => ({
     id: person.user_id, required: true, ...dateAssessment(date, schedules.get(person.user_id), true),
   })), ctx.name, plannerStatus, {
     initialDate: initial ?? ctx.view.calendarDate,
+    defaultDetails: [
+      node('h3', {}, 'Next event'),
+      upcoming ? eventItem(ctx, upcoming, pending(upcoming), conflictCounts.get(upcoming.id))
+        : node('p', { className: 'muted' }, 'No upcoming events.'),
+    ],
     onSelect: date => { ctx.view.calendarDate = date; },
     planEvent: date => ctx.go('planner', { date }),
     entries: date => [

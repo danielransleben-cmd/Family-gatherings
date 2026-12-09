@@ -30,9 +30,9 @@ export function dayState(attendees) {
 }
 
 export function availabilityMonth(today, assess, name, statusLabel, {
-  initialDate = today, planEvent, entries = () => [], onSelect = () => {},
+  initialDate, defaultDetails = [], planEvent, entries = () => [], onSelect = () => {},
 } = {}) {
-  let month = initialDate.slice(0, 7);
+  let month = (initialDate ?? today).slice(0, 7);
   let selected = initialDate;
   let days;
   const heading = node('h3', { className: 'availability-month-title' });
@@ -41,12 +41,14 @@ export function availabilityMonth(today, assess, name, statusLabel, {
   grid.setAttribute('aria-label', 'Family calendar');
   const summary = node('div', { className: 'availability-day-details' });
   summary.setAttribute('aria-live', 'polite');
-  function selectDay(date) {
-    days.get(selected)?.control.setAttribute('aria-pressed', 'false');
-    selected = date;
-    const day = days.get(date);
-    day.control.setAttribute('aria-pressed', 'true');
-    onSelect(date);
+  function showDetails() {
+    if (!selected) {
+      summary.replaceChildren(...defaultDetails);
+      return;
+    }
+    const date = selected;
+    const day = days.get(date) ?? { attendees: assess(date), items: entries(date) };
+    day.control?.setAttribute('aria-pressed', 'true');
     summary.replaceChildren(
       node('h3', {}, dayFormat.format(new Date(date + 'T00:00:00Z'))),
       day.items.length ? node('ul', { className: 'event-list calendar-day-list' }, day.items.map(item => node('li', {}, item.content())))
@@ -70,7 +72,10 @@ export function availabilityMonth(today, assess, name, statusLabel, {
         const state = items.some(item => item.conflict) ? 'unavailable' : dayState(attendees);
         const kinds = [...new Set(items.map(item => item.kind))];
         const control = button('', () => {
-          selectDay(date);
+          days.get(selected)?.control.setAttribute('aria-pressed', 'false');
+          selected = date;
+          onSelect(date);
+          showDetails();
           summary.scrollIntoView({ block: 'nearest' });
         }, { className: 'availability-day availability-' + state });
         control.append(node('span', {}, String(Number(date.slice(-2)))),
@@ -86,7 +91,7 @@ export function availabilityMonth(today, assess, name, statusLabel, {
         return node('td', {}, control);
       })))),
     );
-    selectDay(days.has(selected) ? selected : month + '-01');
+    showDetails();
   }
   function move(offset) {
     month = offsetMonth(month, offset);
@@ -102,6 +107,7 @@ export function availabilityMonth(today, assess, name, statusLabel, {
           button('Today', () => {
             month = today.slice(0, 7);
             selected = today;
+            onSelect(today);
             refresh();
           }),
           monthButton('›', 'Next month', () => move(1)))),

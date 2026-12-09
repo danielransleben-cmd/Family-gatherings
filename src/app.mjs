@@ -1,9 +1,9 @@
-import { alertsPage, loadAlerts, notificationSettings, pingAlerts, unreadCount } from './alerts.mjs?v=21';
+import { alertsPage, loadAlerts, notificationSettings, pingAlerts, unreadCount } from './alerts.mjs?v=23';
 import { currentUser, login, logout, putRow, readTable, register, rpc, syncRememberedSession } from './auth.mjs';
 import { schedulePage } from './calendar.mjs';
 import { eventLink, readEventLink, withoutEventLink } from './event-links.mjs';
-import { eventPage, eventsPage, eventPlannerPage } from './events.mjs?v=21';
-import { familyPage, groupSettings } from './family.mjs?v=21';
+import { eventPage, eventsPage, eventPlannerPage } from './events.mjs?v=23';
+import { familyPage, groupSettings } from './family.mjs?v=23';
 import { button, card, field, form, node, select } from './ui.mjs';
 
 const app = document.querySelector('#app');
