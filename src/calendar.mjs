@@ -1,10 +1,10 @@
 import { deleteRow, insertRow, putRow, readTable, rpc, updateRow } from './auth.mjs?v=24';
-import { rankDates } from './scheduling.mjs';
+import { dayNumber, rankDates } from './scheduling.mjs';
 import { blockDescription, blockedFor, occursOn, ordinals, weekendSpans } from './availability-blocks.mjs';
 import { holidayDates } from './holidays.mjs';
 import { patterns, recognizeSchedule, shiftMinutes, simpleRotation, weekdays } from './schedule-options.mjs';
 import { shiftConflicts } from './shift-conflicts.mjs';
-import { button, card, field, form, node, select } from './ui.mjs';
+import { button, card, dateLabel, field, form, node, select } from './ui.mjs';
 
 export function today() {
   return new Date().toLocaleDateString('sv-SE');
@@ -44,7 +44,9 @@ export async function sharedSchedules(groupId) {
   }
   for (const block of blocks) users.get(block.user_id).blocks.push(block);
   for (const row of snapshots) {
-    users.get(row.user_id).calendarDays = row.unavailable_days;
+    const schedule = users.get(row.user_id);
+    schedule.calendarDays = row.unavailable_days;
+    schedule.calendarSyncedAt = row.synced_at;
   }
   return users;
 }
@@ -297,6 +299,64 @@ function plansEditor(ctx, own, ownKeys) {
   return [editing, editor, cancel, list];
 }
 
+export function unavailableDates(schedule, start, days = 90) {
+  const result = { work: [], calendar: [...new Set(schedule?.calendarDays ?? [])].sort(), manual: [] };
+  if (!schedule) return result;
+  const startDay = dayNumber(start);
+  const workOverrides = Object.fromEntries(Object.entries(schedule.overrides ?? {}).filter(([, status]) => status !== 'unavailable'));
+  const workSchedule = { ...schedule, overrides: workOverrides };
+  for (let offset = 0; offset < days; offset++) {
+    const day = new Date((startDay + offset) * 86400000).toISOString().slice(0, 10);
+    if (!workOverrides[day] && shiftConflicts(day, 0, 1440, workSchedule) === 'unavailable') result.work.push(day);
+    const reasons = new Set();
+    if (schedule.overrides?.[day] === 'unavailable') reasons.add('Schedule exception');
+    for (const block of schedule.blocks ?? []) {
+      if (occursOn(block, day)) reasons.add(block.audience === 'kids' ? 'Kids away' : 'Manual plan');
+    }
+    if (reasons.size) result.manual.push({ day, reasons: [...reasons] });
+  }
+  return result;
+}
+
+const unavailableDateFormat = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+});
+
+function unavailableDateList(ctx, schedule) {
+  const sections = node('div');
+  const status = node('p', { className: 'message', role: 'status' });
+  function section(title, entries, empty, open, caption) {
+    return node('details', { open }, node('summary', {}, title + ' (' + entries.length + ')'),
+      caption && node('p', { className: 'muted' }, caption),
+      entries.length ? node('ul', { className: 'records' }, entries.map(entry => {
+        const day = typeof entry === 'string' ? entry : entry.day;
+        return node('li', {},
+          node('time', { dateTime: day }, unavailableDateFormat.format(new Date(day + 'T00:00:00Z'))),
+          typeof entry === 'object' && node('span', { className: 'muted' }, entry.reasons.join(' · ')));
+      })) : node('p', { className: 'muted' }, empty));
+  }
+  function draw(current) {
+    const dates = unavailableDates(current, today());
+    const expanded = Array.from(sections.children, child => child.open);
+    sections.replaceChildren(
+      section('Work schedule', dates.work, 'No unavailable work dates in the next 90 days.', expanded[0] ?? false),
+      section('Synced calendar', dates.calendar, current?.calendarSyncedAt
+        ? 'The latest sync found no busy dates.' : 'No recent calendar sync. Check Calendar sync in Account.',
+      expanded[1] ?? true, current?.calendarSyncedAt && 'Last synced ' + dateLabel(current.calendarSyncedAt)),
+      section('Manually entered', dates.manual, 'No dates entered manually in the next 90 days.', expanded[2] ?? false));
+  }
+  draw(schedule);
+  return node('details', {}, node('summary', {}, 'Unavailable dates'),
+    node('p', { className: 'muted' }, 'Work and manual dates cover the next 90 days. Synced calendar lists every date from the latest sync.'),
+    button('Refresh dates', async () => {
+      status.textContent = 'Refreshing dates…';
+      try {
+        draw((await sharedSchedules(ctx.group.id)).get(ctx.user.id));
+        status.textContent = 'Dates updated.';
+      } catch (error) { status.textContent = error.message; }
+    }), status, sections);
+}
+
 export async function schedulePage(ctx) {
   const own = (await sharedSchedules(ctx.group.id)).get(ctx.user.id);
   const ownKeys = { group_id: ctx.group.id, user_id: ctx.user.id };
@@ -306,6 +366,7 @@ export async function schedulePage(ctx) {
     await ctx.reload();
   });
   return [
+    card('My availability', unavailableDateList(ctx, own)),
     card('Work schedule', rotationEditor(ctx, own?.rotation ? own : undefined)),
     card('Plans and weekends', plansEditor(ctx, own, ownKeys)),
     card('Employer holidays', holidayEditor(own, ownKeys),

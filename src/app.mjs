@@ -1,9 +1,9 @@
 import { calendarSyncCard, stopDeviceCalendarSync } from './calendar-sync.mjs?v=25';
-import { alertsPage, loadAlerts, notificationSettings, pingAlerts, unreadCount } from './alerts.mjs?v=24';
+import { alertsPage, loadAlerts, notificationSettings, pingAlerts, unreadCount } from './alerts.mjs?v=26';
 import { currentUser, login, logout, putRow, readTable, register, rpc, syncRememberedSession } from './auth.mjs?v=24';
-import { schedulePage } from './calendar.mjs?v=24';
+import { schedulePage } from './calendar.mjs?v=26';
 import { eventLink, readEventLink, withoutEventLink } from './event-links.mjs';
-import { eventPage, eventsPage, eventPlannerPage } from './events.mjs?v=24';
+import { eventPage, eventsPage, eventPlannerPage } from './events.mjs?v=26';
 import { familyPage, groupSettings } from './family.mjs?v=24';
 import { button, card, field, form, node, select } from './ui.mjs';
 

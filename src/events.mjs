@@ -1,5 +1,5 @@
 import { deleteRow, insertRow, putRow, readAllRows, readTable, rpc, updateRow } from './auth.mjs?v=24';
-import { dateAssessment, dateRanking, plannerStatus, sharedSchedules, today } from './calendar.mjs?v=24';
+import { dateAssessment, dateRanking, plannerStatus, sharedSchedules, today } from './calendar.mjs?v=26';
 import { availabilityMonth, calendarIcon } from './availability-month.mjs?v=23';
 import { plannerEventTiming } from './planned-event.mjs';
 import { button, card, dateLabel, eventTimes, field, form, localInput, node, select } from './ui.mjs';
