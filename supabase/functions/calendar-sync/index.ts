@@ -177,7 +177,7 @@ Deno.serve(async request => {
     const challenge = toBase64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(verifier))));
     const link = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     link.search = new URLSearchParams({ client_id: clientId!, redirect_uri: callback, response_type: 'code',
-      scope, state, code_challenge: challenge, code_challenge_method: 'S256', access_type: 'offline', prompt: 'consent' }).toString();
+      scope, state, code_challenge: challenge, code_challenge_method: 'S256', access_type: 'offline', prompt: 'consent select_account' }).toString();
     return json({ url: link.href });
   } catch {
     return json({ message: 'Could not start calendar sync. Try again.' }, 502);

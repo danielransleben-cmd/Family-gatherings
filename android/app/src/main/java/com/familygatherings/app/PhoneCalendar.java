@@ -27,7 +27,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 final class PhoneCalendar {
-    private static final String RPC = "https://gxwyupwszbtbcgaagypf.supabase.co/rest/v1/rpc/phone_calendar_snapshot";
+    private static final String RPC = "https://gxwyupwszbtbcgaagypf.supabase.co/rest/v1/rpc/";
     private static final String PUBLIC_KEY = "sb_publishable_-030BqtHa8I8y3MsO2OVdw_hi4A-BaV";
     record Calendar(long id, String label) {}
 
@@ -53,6 +53,16 @@ final class PhoneCalendar {
     }
 
     static void send(Context context, String token, JSONArray chosen) throws Exception {
+        upload("phone_calendar_snapshot", new JSONObject().put("p_token", token)
+            .put("p_days", unavailableDays(context, chosen)));
+    }
+
+    static void connect(Context context, String pair, String token, JSONArray chosen) throws Exception {
+        upload("finish_phone_calendar_handoff", new JSONObject().put("p_pair", pair).put("p_token", token)
+            .put("p_days", unavailableDays(context, chosen)));
+    }
+
+    private static JSONArray unavailableDays(Context context, JSONArray chosen) throws Exception {
         Set<Long> visible = new HashSet<>();
         for (Calendar calendar : calendars(context)) visible.add(calendar.id());
         if (chosen.length() == 0) throw new CalendarUnavailable();
@@ -65,7 +75,7 @@ final class PhoneCalendar {
         long end = now.plus(Duration.ofDays(90)).toEpochMilli();
         JSONArray days = new JSONArray();
         for (LocalDate date : collect(context, chosen, start, end)) days.put(date.toString());
-        upload(new JSONObject().put("p_token", token).put("p_days", days));
+        return days;
     }
 
     private static Set<LocalDate> collect(Context context, JSONArray selected, long start, long end) throws Exception {
@@ -112,8 +122,8 @@ final class PhoneCalendar {
             .atStartOfDay(zone).toInstant().toEpochMilli();
     }
 
-    private static void upload(JSONObject snapshot) throws Exception {
-        HttpURLConnection connection = (HttpURLConnection) new URL(RPC).openConnection();
+    private static void upload(String endpoint, JSONObject snapshot) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(RPC + endpoint).openConnection();
         connection.setRequestMethod("POST");
         connection.setConnectTimeout(12000);
         connection.setReadTimeout(12000);

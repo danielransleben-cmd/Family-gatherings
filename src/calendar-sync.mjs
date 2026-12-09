@@ -3,6 +3,7 @@ import { button, card, dateLabel, node } from './ui.mjs';
 
 const pending = new Map();
 const native = globalThis.FamilyCalendarNative;
+const android = /Android/i.test(navigator.userAgent);
 if (native) native.onmessage = event => {
   let reply;
   try { reply = JSON.parse(event.data); } catch { return; }
@@ -37,7 +38,9 @@ export function calendarSyncCard(user, group, returned) {
   const message = node('p', { className: 'message', role: 'status' });
   const controls = node('div');
   const reveal = node('details', { open: Boolean(returned) }, node('summary', {}, 'Manage calendar sync'), message, controls);
+  const phoneSetup = node('div');
   let started = false;
+  let waitingForPhone = false;
 
   function report(text, failed = false) {
     message.textContent = text;
@@ -53,6 +56,7 @@ export function calendarSyncCard(user, group, returned) {
 
   async function draw(result = '') {
     controls.replaceChildren();
+    phoneSetup.replaceChildren();
     report('Checking calendar connection…');
     const [status, available] = await Promise.all([
       rpc('calendar_sync_status', args),
@@ -63,10 +67,10 @@ export function calendarSyncCard(user, group, returned) {
     report(result === 'connected' ? 'Google Calendar is connected.'
       : result === 'failed' ? 'Google Calendar could not connect. Try again.'
       : result === 'phone' ? 'Phone calendar connected. Unavailable days will sync in the background.'
+      : result === 'helper' ? 'Install the calendar helper once, then come back and tap Sync phone calendar.'
       : result === 'disconnected' ? 'Calendar disconnected. Its unavailable days have been removed.'
       : status ? source + ' connected.'
-      : native ? 'No calendar connected. Tap Sync phone calendar to pick one.'
-      : 'Phone calendar sync requires the Android test app.', result === 'failed');
+      : 'No calendar connected.', result === 'failed');
 
     controls.append(
       ...(status?.synced_at ? [node('p', { className: 'muted' }, 'Last synced ' + dateLabel(status.synced_at))] : []),
@@ -80,6 +84,26 @@ export function calendarSyncCard(user, group, returned) {
             location.assign(link.href);
           }), { disabled: available.google_enabled !== true }),
         button(status?.provider === 'phone' ? 'Change phone calendars' : 'Sync phone calendar', syncAction(async () => {
+          if (!native) {
+            report('Getting the Android calendar picker ready…');
+            const pair = await rpc('prepare_phone_calendar_handoff', args);
+            if (!/^[0-9a-f]{64}$/.test(pair)) throw Error('Could not start phone calendar sync.');
+            const fallback = new URL(location.pathname, location.origin);
+            fallback.searchParams.set('calendar_sync', 'helper');
+            fallback.searchParams.set('family', group.id);
+            const picker = node('a', { href: 'intent://calendar-sync/connect?pair=' + pair
+              + '#Intent;scheme=familygatherings;package=com.familygatherings.app.helper;S.browser_fallback_url='
+              + encodeURIComponent(fallback.href) + ';end' }, 'Open calendar picker');
+            picker.onclick = () => {
+              waitingForPhone = true;
+              window.addEventListener('focus', checkPhoneReturn);
+              document.addEventListener('visibilitychange', checkPhoneReturn);
+            };
+            phoneSetup.replaceChildren(picker);
+            report('Open the calendar picker to choose which calendars to sync.');
+            picker.focus();
+            return;
+          }
           report('Allow calendar access if Android asks, then check a calendar and tap Sync selected.');
           const selected = await phone('pick');
           if (!selected.count) {
@@ -95,15 +119,27 @@ export function calendarSyncCard(user, group, returned) {
             throw error;
           }
           await draw('phone');
-        }), { disabled: !native })),
+        }), { disabled: !native && !android })),
       ...(!available.google_enabled ? [node('p', { className: 'muted' }, 'Google Calendar setup is pending.')] : []),
-      ...(!native ? [node('p', { className: 'muted' }, 'Open the Family Gatherings app installed from the Android APK to sync a Samsung or other phone calendar.')] : []),
+      ...(!native && android ? [
+        ...(result === 'helper' ? [node('a', { href: './downloads/Family-Gatherings-Calendar-Helper.apk' }, 'Download Android calendar helper')] : []),
+        node('p', { className: 'muted' }, 'Phone-only calendars need a one-time Android helper. Keep using this app and your current account.'),
+        phoneSetup,
+      ] : []),
       ...(status ? [button('Disconnect calendar', syncAction(async () => {
         await rpc('disconnect_calendar_sync', args);
         if (native) await phone('disconnect', { key: deviceKey }).catch(() => {});
         await draw('disconnected');
       }))] : []),
     );
+  }
+
+  function checkPhoneReturn() {
+    if (document.hidden || !waitingForPhone) return;
+    waitingForPhone = false;
+    window.removeEventListener('focus', checkPhoneReturn);
+    document.removeEventListener('visibilitychange', checkPhoneReturn);
+    if (reveal.isConnected) draw().catch(error => report(error.message, true));
   }
 
   function load() {

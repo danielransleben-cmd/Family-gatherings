@@ -1,4 +1,4 @@
-import { calendarSyncCard, stopDeviceCalendarSync } from './calendar-sync.mjs?v=25';
+import { calendarSyncCard, stopDeviceCalendarSync } from './calendar-sync.mjs?v=27';
 import { alertsPage, loadAlerts, notificationSettings, pingAlerts, unreadCount } from './alerts.mjs?v=26';
 import { currentUser, login, logout, putRow, readTable, register, rpc, syncRememberedSession } from './auth.mjs?v=24';
 import { schedulePage } from './calendar.mjs?v=26';
