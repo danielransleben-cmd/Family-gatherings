@@ -1,5 +1,5 @@
-import { currentUser, putRow, readTable, rpc } from './auth.mjs';
-import { today } from './calendar.mjs';
+import { currentUser, putRow, readTable, rpc } from './auth.mjs?v=24';
+import { today } from './calendar.mjs?v=24';
 import { button, card, dateLabel, form, node } from './ui.mjs';
 
 const categories = [

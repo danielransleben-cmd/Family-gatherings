@@ -1,9 +1,10 @@
-import { alertsPage, loadAlerts, notificationSettings, pingAlerts, unreadCount } from './alerts.mjs?v=23';
-import { currentUser, login, logout, putRow, readTable, register, rpc, syncRememberedSession } from './auth.mjs';
-import { schedulePage } from './calendar.mjs';
+import { calendarSyncCard, stopDeviceCalendarSync } from './calendar-sync.mjs?v=24';
+import { alertsPage, loadAlerts, notificationSettings, pingAlerts, unreadCount } from './alerts.mjs?v=24';
+import { currentUser, login, logout, putRow, readTable, register, rpc, syncRememberedSession } from './auth.mjs?v=24';
+import { schedulePage } from './calendar.mjs?v=24';
 import { eventLink, readEventLink, withoutEventLink } from './event-links.mjs';
-import { eventPage, eventsPage, eventPlannerPage } from './events.mjs?v=23';
-import { familyPage, groupSettings } from './family.mjs?v=23';
+import { eventPage, eventsPage, eventPlannerPage } from './events.mjs?v=24';
+import { familyPage, groupSettings } from './family.mjs?v=24';
 import { button, card, field, form, node, select } from './ui.mjs';
 
 const app = document.querySelector('#app');
@@ -59,10 +60,13 @@ let pendingInvite = captureInvite() || sessionStorage.getItem('fg-invite') || ''
 
 function usePageFromUrl(fallback = 'events') {
   const link = readEventLink(location.href);
-  const alerts = new URL(location.href).searchParams.get('alerts');
-  page = pendingInvite ? 'account' : link ? 'event' : alerts ? 'alerts' : fallback;
+  const params = new URL(location.href).searchParams;
+  const alerts = params.get('alerts');
+  const calendarSync = params.get('calendar_sync');
+  page = pendingInvite || calendarSync ? 'account' : link ? 'event' : alerts ? 'alerts' : fallback;
   pageInput = page === 'event' ? link.eventId : undefined;
-  if (link) groupId = link.groupId;
+  if (calendarSync && params.get('family')) groupId = params.get('family');
+  else if (link) groupId = link.groupId;
   else if (alerts) groupId = alerts;
 }
 
@@ -90,6 +94,7 @@ function go(destination, input) {
   pageInput = input;
   const url = destination === 'event' ? eventLink(location.href, groupId, input) : withoutEventLink(location.href);
   url.searchParams.delete('alerts');
+  url.searchParams.delete('calendar_sync');
   if (url.href !== location.href) history.pushState(null, '', url);
   return render();
 }
@@ -139,7 +144,7 @@ function signedOutPage() {
   }, fields('new-password')))];
 }
 
-async function accountPage(user, input) {
+async function accountPage(user, input, group) {
   const key = { user_id: user.id };
   const [[profile], notifications] = await Promise.all([readTable('profiles', key), notificationSettings(user, action)]);
   if (input === 'notifications') return [notifications, button('Back to Account', () => go('account'))];
@@ -152,6 +157,7 @@ async function accountPage(user, input) {
         return 'Display name saved.';
       }, field('Display name', 'display', { value: profile?.display_name ?? '', required: true, maxLength: 100 })),
       button('Sign out', signOut)),
+    calendarSyncCard(user, group, action, new URL(location.href).searchParams.get('calendar_sync')),
     notifications,
     card('Join a family', form('Accept invitation', async values => {
       const code = values.invite.trim().replace(/^.*#invite=/, '');
@@ -174,6 +180,7 @@ async function accountPage(user, input) {
 }
 
 async function signOut() {
+  await stopDeviceCalendarSync();
   groupId = undefined;
   groupViews.clear();
   pendingInvite = '';
@@ -252,7 +259,7 @@ async function render({ keepContent = false } = {}) {
       updateAlertButton();
       const pages = { events: eventsPage, event: eventPage, schedule: schedulePage, alerts: alertsPage,
         planner: eventPlannerPage, family: familyPage,
-        account: async () => [...await accountPage(user, pageInput), ...(pageInput ? [] : await groupSettings(ctx))] };
+        account: async () => [...await accountPage(user, pageInput, group), ...(pageInput ? [] : await groupSettings(ctx))] };
       content = await pages[page](ctx, pageInput);
     }
     if (id === renderId) {

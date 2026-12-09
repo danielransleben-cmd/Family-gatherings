@@ -1,4 +1,4 @@
-import { deleteRow, insertRow, putRow, readTable, rpc, updateRow } from './auth.mjs';
+import { deleteRow, insertRow, putRow, readTable, rpc, updateRow } from './auth.mjs?v=24';
 import { button, card, copyableLink, dateLabel, field, form, node, select } from './ui.mjs';
 
 function birthdayFields(existing) {
@@ -113,14 +113,14 @@ function privateHousehold(ctx, household, members, dependents) {
           await ctx.reload();
         }))
         : node('span', { className: 'muted' }, 'Shared access'))),
-      dependents.map(person => node('li', {}, person.display_name, node('span', { className: 'muted' }, 'Dependent')))),
-    householdDetails(ctx, 'add-dependent-' + household.id, 'Add dependent',
+      dependents.map(person => node('li', {}, person.display_name, node('span', { className: 'muted' }, 'Child')))),
+    householdDetails(ctx, 'add-dependent-' + household.id, 'Add child',
       form('Add to household', async values => {
         await insertRow('dependents', { ...householdKey, display_name: values.name.trim() });
         await ctx.reload();
       }, field('Name', 'name', { required: true, maxLength: 100 }))),
     owner && householdDetails(ctx, 'access-' + household.id, 'Share household with another account',
-      node('p', { className: 'muted' }, 'Choose someone who already joined this family group. They’ll be able to edit household records and manage dependent RSVPs.'),
+      node('p', { className: 'muted' }, 'Choose someone who already joined this family group. They’ll be able to edit household records and manage RSVPs for children.'),
       available.length ? form('Grant household access', async values => {
         await insertRow('household_members', { ...householdKey, user_id: values.account });
         await ctx.reload();
@@ -149,8 +149,8 @@ function privateHousehold(ctx, household, members, dependents) {
           await updateRow('dependents', { id: person.id }, { display_name: values.name.trim() });
           await ctx.reload();
         }, field('Name', 'name', { required: true, maxLength: 100, value: person.display_name })),
-        button('Remove dependent', ctx.action(async () => {
-          if (!window.confirm('Remove this dependent and their RSVPs from the household?')) return;
+        button('Remove child', ctx.action(async () => {
+          if (!window.confirm('Remove this child and their RSVPs from the household?')) return;
           await deleteRow('dependents', { id: person.id });
           await ctx.reload();
         }))))));

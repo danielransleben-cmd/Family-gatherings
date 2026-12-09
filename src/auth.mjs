@@ -123,6 +123,13 @@ async function token() {
   return session.access_token;
 }
 
+export async function beginGoogleCalendarSync(groupId) {
+  const result = await request('/functions/v1/calendar-sync', {
+    method: 'POST', body: { group_id: groupId, calendar_zone: Intl.DateTimeFormat().resolvedOptions().timeZone }, token: await token(),
+  });
+  return result.url;
+}
+
 export async function rpc(name, body) {
   return request('/rest/v1/rpc/' + name, { method: 'POST', body, token: await token() });
 }

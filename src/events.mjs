@@ -1,9 +1,7 @@
-import { deleteRow, insertRow, putRow, readAllRows, readTable, rpc, updateRow } from './auth.mjs';
-import { dateAssessment, dateRanking, plannerStatus, sharedSchedules, today } from './calendar.mjs';
+import { deleteRow, insertRow, putRow, readAllRows, readTable, rpc, updateRow } from './auth.mjs?v=24';
+import { dateAssessment, dateRanking, plannerStatus, sharedSchedules, today } from './calendar.mjs?v=24';
 import { availabilityMonth, calendarIcon } from './availability-month.mjs?v=23';
-import { calendarImport } from './calendar-import.mjs';
 import { plannerEventTiming } from './planned-event.mjs';
-import { parseCalendar } from './ical.mjs';
 import { button, card, dateLabel, eventTimes, field, form, localInput, node, select } from './ui.mjs';
 
 const responses = [['yes', 'Yes'], ['no', 'No']];
@@ -100,46 +98,6 @@ function calendarFile(event) {
   const url = URL.createObjectURL(new Blob([file], { type: 'text/calendar;charset=utf-8' }));
   node('a', { href: url, download: 'family-event.ics' }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function importCalendar(ctx, locations) {
-  const preview = node('div');
-  const input = node('input', { type: 'file', accept: '.ics,text/calendar' });
-  const status = node('p', { className: 'message' });
-  status.setAttribute('role', 'status');
-  let selection = 0;
-  input.onchange = async () => {
-    const revision = ++selection;
-    preview.replaceChildren();
-    status.textContent = '';
-    const [file] = input.files;
-    if (!file) return;
-    try {
-      if (file.size > 524288) throw Error('Choose a calendar file smaller than 512 KB.');
-      const drafts = parseCalendar(await file.text());
-      if (revision !== selection) return;
-      const editor = node('div');
-      const show = index => {
-        const draft = drafts[index];
-        editor.replaceChildren(...[
-          draft.error ? node('p', { className: 'message' }, draft.error + ' Choose a time below.') : null,
-          draft.recurring ? node('p', {}, 'This file has a repeating event. You can import this occurrence.') : null,
-          draft.allDay ? node('p', {}, 'This all-day entry uses midnight. Adjust the times if needed.') : null,
-          eventEditor(ctx, undefined, draft, undefined, locations),
-        ].filter(Boolean));
-      };
-      const picker = select('Event to review', 'import-selection', drafts.map((draft, index) =>
-        [String(index), draft.title || 'Untitled event ' + (index + 1)]));
-      picker.onchange = event => show(Number(event.target.value));
-      show(0);
-      preview.append(picker, editor);
-    } catch (error) {
-      if (revision === selection) status.textContent = error.message;
-    }
-  };
-  return node('details', {}, node('summary', {}, 'Import from a calendar file'),
-    node('p', { className: 'muted' }, 'Review one event from an .ics file and choose what to share with this family.'),
-    node('label', {}, 'Calendar file', input), status, preview);
 }
 
 function eventStatus(status) {
@@ -279,7 +237,6 @@ export async function eventPlannerPage(ctx, plan = {}) {
   return [
     planner,
     ...(noDate.length ? [card('Events without a date', eventList(ctx, noDate))] : []),
-    card('Calendar imports', calendarImport(ctx), importCalendar(ctx, locations)),
     ...(cancelled.length ? [card('Cancelled events', eventList(ctx, cancelled))] : []),
   ];
 }

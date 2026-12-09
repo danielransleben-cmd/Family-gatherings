@@ -1,4 +1,4 @@
-import { deleteRow, insertRow, putRow, readTable, rpc, updateRow } from './auth.mjs';
+import { deleteRow, insertRow, putRow, readTable, rpc, updateRow } from './auth.mjs?v=24';
 import { rankDates } from './scheduling.mjs';
 import { blockDescription, blockedFor, occursOn, ordinals, weekendSpans } from './availability-blocks.mjs';
 import { holidayDates } from './holidays.mjs';
@@ -19,11 +19,12 @@ function clock(minutes) {
 
 export async function sharedSchedules(groupId) {
   const filters = { group_id: groupId };
-  const [rotations, shifts, overrides, holidays, blocks] = await Promise.all(
-    ['work_schedules', 'rotation_shifts', 'schedule_overrides', 'employer_holidays', 'availability_blocks'].map(table => readTable(table, filters)),
+  const [rotations, shifts, overrides, holidays, blocks, snapshots] = await Promise.all(
+    ['work_schedules', 'rotation_shifts', 'schedule_overrides', 'employer_holidays', 'availability_blocks', 'calendar_busy_snapshots']
+      .map(table => readTable(table, filters)),
   );
   const users = new Map();
-  for (const row of [...rotations, ...overrides, ...holidays, ...blocks]) {
+  for (const row of [...rotations, ...overrides, ...holidays, ...blocks, ...snapshots]) {
     if (!users.has(row.user_id)) users.set(row.user_id, { overrides: {}, holidays: [], holidayLabels: {}, shifts: [], blocks: [] });
   }
   for (const row of rotations) {
@@ -42,6 +43,9 @@ export async function sharedSchedules(groupId) {
     schedule.holidayLabels[row.day] = row.label;
   }
   for (const block of blocks) users.get(block.user_id).blocks.push(block);
+  for (const row of snapshots) {
+    users.get(row.user_id).calendarDays = row.unavailable_days;
+  }
   return users;
 }
 
@@ -357,6 +361,7 @@ function assessment(status, reason = null) {
 export function dateAssessment(date, schedule, includeKids = false) {
   const reason = blockedFor(schedule?.blocks, block => occursOn(block, date), includeKids);
   if (reason) return assessment('unavailable', reason);
+  if (schedule?.calendarDays?.includes(date)) return assessment('unavailable', 'calendar');
   const override = schedule?.overrides?.[date];
   if (override) return assessment(override, override === 'unavailable' ? 'busy' : null);
   return assessment(shiftConflicts(date, 0, 1440, schedule));
@@ -376,6 +381,11 @@ export function intervalAssessment(start, end, schedule, segmentsByZone = new Ma
     return segments.some(({ date }) => occursOn(block, date));
   }, includeKids);
   if (reason) return assessment('unavailable', reason);
+  if (schedule.calendarDays?.length) {
+    const first = zoned(start, timeZone).date;
+    const last = zoned(new Date(end.getTime() - 1), timeZone).date;
+    if (schedule.calendarDays.some(day => day >= first && day <= last)) return assessment('unavailable', 'calendar');
+  }
   const states = segmentsFor(start, end, zone, segmentsByZone)
     .map(({ date, from, end: to }) => shiftConflicts(date, from, to, schedule));
   return assessment(priority.find(status => states.includes(status)) ?? 'unknown');
@@ -419,7 +429,7 @@ function compareOptions(a, b) {
 
 export function plannerStatus(person) {
   if (person.reason === 'kids') return 'Kids away';
-  if (person.reason === 'busy') return 'Unavailable';
+  if (person.reason === 'busy' || person.reason === 'calendar') return 'Unavailable';
   return statusLabels.find(([key]) => key === person.status)?.[1] ?? person.status;
 }
 
