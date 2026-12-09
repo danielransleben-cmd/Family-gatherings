@@ -30,7 +30,7 @@ export async function stopDeviceCalendarSync() {
   if (native) await phone('clear', {}, 3000).catch(() => {});
 }
 
-export function calendarSyncCard(user, group, action, returned) {
+export function calendarSyncCard(user, group, returned) {
   if (!group) return card('Calendar sync', node('p', { className: 'muted' }, 'Join a family to share your availability.'));
   const args = { p_group: group.id };
   const deviceKey = user.id + ':' + group.id;
@@ -39,20 +39,34 @@ export function calendarSyncCard(user, group, action, returned) {
   const reveal = node('details', { open: Boolean(returned) }, node('summary', {}, 'Manage calendar sync'), message, controls);
   let started = false;
 
+  function report(text, failed = false) {
+    message.textContent = text;
+    message.classList.toggle('message-error', failed);
+  }
+
+  function syncAction(run) {
+    return async () => {
+      try { await run(); }
+      catch (error) { report(error.message, true); }
+    };
+  }
+
   async function draw(result = '') {
     controls.replaceChildren();
-    message.textContent = 'Checking calendar connection…';
+    report('Checking calendar connection…');
     const [status, available] = await Promise.all([
       rpc('calendar_sync_status', args),
       fetch(backend + '/functions/v1/calendar-sync', { cache: 'no-store' })
         .then(response => response.ok ? response.json() : {}).catch(() => ({})),
     ]);
     const source = status?.provider === 'google' ? 'Google Calendar' : 'Phone calendar';
-    message.textContent = result === 'connected' ? 'Google Calendar is connected.'
+    report(result === 'connected' ? 'Google Calendar is connected.'
       : result === 'failed' ? 'Google Calendar could not connect. Try again.'
       : result === 'phone' ? 'Phone calendar connected. Unavailable days will sync in the background.'
       : result === 'disconnected' ? 'Calendar disconnected. Its unavailable days have been removed.'
-      : status ? source + ' connected.' : 'No calendar connected.';
+      : status ? source + ' connected.'
+      : native ? 'No calendar connected. Tap Sync phone calendar to pick one.'
+      : 'Phone calendar sync requires the Android test app.', result === 'failed');
 
     controls.append(
       ...(status?.synced_at ? [node('p', { className: 'muted' }, 'Last synced ' + dateLabel(status.synced_at))] : []),
@@ -60,14 +74,19 @@ export function calendarSyncCard(user, group, action, returned) {
         ? 'Google access expired. Connect again to resume sharing.' : 'The last sync failed. It will retry automatically.')] : []),
       node('div', { className: 'actions' },
         button(status?.provider === 'google' ? 'Reconnect Google Calendar' : 'Sync Google Calendar',
-          action(async () => {
+          syncAction(async () => {
             const link = new URL(await beginGoogleCalendarSync(group.id));
             if (link.origin !== 'https://accounts.google.com') throw Error('Google Calendar could not connect.');
             location.assign(link.href);
           }), { disabled: available.google_enabled !== true }),
-        button(status?.provider === 'phone' ? 'Change phone calendars' : 'Sync phone calendar', action(async () => {
+        button(status?.provider === 'phone' ? 'Change phone calendars' : 'Sync phone calendar', syncAction(async () => {
+          report('Allow calendar access if Android asks, then check a calendar and tap Sync selected.');
           const selected = await phone('pick');
-          if (!selected.count) return;
+          if (!selected.count) {
+            report('No calendars selected. Check at least one calendar, then tap Sync selected.', true);
+            return;
+          }
+          report('Syncing your unavailable days…');
           const token = await rpc('connect_phone_calendar', args);
           try {
             await phone('connect', { token, key: deviceKey });
@@ -78,8 +97,8 @@ export function calendarSyncCard(user, group, action, returned) {
           await draw('phone');
         }), { disabled: !native })),
       ...(!available.google_enabled ? [node('p', { className: 'muted' }, 'Google Calendar setup is pending.')] : []),
-      ...(!native ? [node('p', { className: 'muted' }, 'To read Samsung or other phone calendars, open the Android version of Family Gatherings.')] : []),
-      ...(status ? [button('Disconnect calendar', action(async () => {
+      ...(!native ? [node('p', { className: 'muted' }, 'Open the Family Gatherings app installed from the Android APK to sync a Samsung or other phone calendar.')] : []),
+      ...(status ? [button('Disconnect calendar', syncAction(async () => {
         await rpc('disconnect_calendar_sync', args);
         if (native) await phone('disconnect', { key: deviceKey }).catch(() => {});
         await draw('disconnected');
@@ -91,7 +110,7 @@ export function calendarSyncCard(user, group, action, returned) {
     if (!reveal.open || started) return;
     started = true;
     draw(returned).catch(error => {
-      message.textContent = error.message;
+      report(error.message, true);
       started = false;
     });
   }

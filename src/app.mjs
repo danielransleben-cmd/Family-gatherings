@@ -1,4 +1,4 @@
-import { calendarSyncCard, stopDeviceCalendarSync } from './calendar-sync.mjs?v=24';
+import { calendarSyncCard, stopDeviceCalendarSync } from './calendar-sync.mjs?v=25';
 import { alertsPage, loadAlerts, notificationSettings, pingAlerts, unreadCount } from './alerts.mjs?v=24';
 import { currentUser, login, logout, putRow, readTable, register, rpc, syncRememberedSession } from './auth.mjs?v=24';
 import { schedulePage } from './calendar.mjs?v=24';
@@ -157,7 +157,7 @@ async function accountPage(user, input, group) {
         return 'Display name saved.';
       }, field('Display name', 'display', { value: profile?.display_name ?? '', required: true, maxLength: 100 })),
       button('Sign out', signOut)),
-    calendarSyncCard(user, group, action, new URL(location.href).searchParams.get('calendar_sync')),
+    calendarSyncCard(user, group, new URL(location.href).searchParams.get('calendar_sync')),
     notifications,
     card('Join a family', form('Accept invitation', async values => {
       const code = values.invite.trim().replace(/^.*#invite=/, '');
