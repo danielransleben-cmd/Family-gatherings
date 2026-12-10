@@ -530,3 +530,21 @@ nav button[aria-current] { background: #f0e2c8; border-color: #d9c59f; }
 .rsvp-actions { margin-block: .65rem; }
 .rsvp-counts { display: grid; gap: .4rem .65rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .event-discussion { margin-bottom: 1rem; background: var(--surface); }
+
+.site-footer {
+  width: min(100%, 75rem);
+  margin: 0 auto;
+  padding: 0 1rem 1.25rem;
+  font-size: .9rem;
+  text-align: center;
+}
+.privacy-page { max-width: 46rem; }
+.calendar-google-explainer {
+  margin-block: .75rem;
+  padding: .75rem;
+  border-radius: .65rem;
+  background: var(--slate-light);
+}
+.calendar-google-explainer h3 { margin: 0; }
+.calendar-google-explainer p { margin: .45rem 0 0; }
+.calendar-google-explainer code { overflow-wrap: anywhere; }

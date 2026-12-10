@@ -1,4 +1,4 @@
-import { calendarSyncCard, stopDeviceCalendarSync } from './calendar-sync.mjs?v=27';
+import { calendarSyncCard, stopDeviceCalendarSync } from './calendar-sync.mjs?v=30';
 import { alertsPage, loadAlerts, notificationSettings, pingAlerts, unreadCount } from './alerts.mjs?v=26';
 import { currentUser, login, logout, putRow, readTable, register, rpc, syncRememberedSession } from './auth.mjs?v=24';
 import { schedulePage } from './calendar.mjs?v=26';
@@ -114,6 +114,7 @@ function signedOutPage() {
     }),
   ];
   return [card('Sign in',
+    node('p', {}, 'See when your family is free, plan gatherings, and reply to invitations.'),
     pendingInvite && node('p', {}, 'Sign in or create an account to accept your family invitation.'),
     !pendingInvite && page === 'event' && node('p', {}, 'Sign in to open the shared event.'),
     form('Sign in', async values => {

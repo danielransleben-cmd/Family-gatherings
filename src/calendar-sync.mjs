@@ -76,6 +76,14 @@ export function calendarSyncCard(user, group, returned) {
       ...(status?.synced_at ? [node('p', { className: 'muted' }, 'Last synced ' + dateLabel(status.synced_at))] : []),
       ...(status?.last_error ? [node('p', { className: 'muted' }, status.last_error === 'reconnect'
         ? 'Google access expired. Connect again to resume sharing.' : 'The last sync failed. It will retry automatically.')] : []),
+      ...(available.google_enabled === true ? [
+        node('div', { className: 'calendar-google-explainer' },
+          node('h3', {}, 'Connect with Google'),
+          node('p', {}, 'Google opens its permission screen at accounts.google.com. It may display ',
+            node('code', {}, new URL(backend).hostname), ', the service that connects Family Gatherings to Google.'),
+          node('p', {}, 'The permission to view calendar availability lets us mark busy dates for your family.'),
+          node('p', {}, node('a', { href: './privacy.html' }, 'How calendar sync uses your data'))),
+      ] : []),
       node('div', { className: 'actions' },
         button(status?.provider === 'google' ? 'Reconnect Google Calendar' : 'Sync Google Calendar',
           syncAction(async () => {
@@ -154,6 +162,6 @@ export function calendarSyncCard(user, group, returned) {
   load();
   return card('Calendar sync',
     node('p', {}, 'Connect one Google calendar or select calendars from your Android phone to mark unavailable days for ' + group.name + '.'),
-    node('p', { className: 'muted' }, 'The app shares dates only. Event times, names, notes, and locations stay in your calendar. Disconnect to remove the synced dates.'),
+    node('p', { className: 'muted' }, 'Your family sees only unavailable dates. Disconnect to remove the synced dates.'),
     reveal);
 }
