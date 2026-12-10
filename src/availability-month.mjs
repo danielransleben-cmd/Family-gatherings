@@ -31,24 +31,28 @@ export function dayState(attendees) {
 }
 
 export function availabilityMonth(today, assess, name, statusLabel, {
-  initialDate, defaultDetails = [], planEvent, markUnavailable, entries = () => [], onSelect = () => {},
+  initialDate, initialMonth, planEvent, markUnavailable, entries = () => [],
+  onSelect = () => {}, onMonthChange = () => {},
 } = {}) {
-  let month = (initialDate ?? today).slice(0, 7);
+  let month = initialMonth ?? (initialDate ?? today).slice(0, 7);
   let selected = initialDate;
   let days;
   const heading = node('h3', { className: 'availability-month-title' });
   heading.setAttribute('aria-live', 'polite');
   const grid = node('table', { className: 'availability-grid' });
   grid.setAttribute('aria-label', 'Family calendar');
-  const summary = node('div', { className: 'availability-day-details' });
+  const hint = node('p', { className: 'calendar-date-hint' }, 'Tap a date to see plans and who’s unavailable.');
+  const summary = node('div', { id: 'calendar-day-details', className: 'availability-day-details', hidden: true });
   summary.setAttribute('aria-live', 'polite');
   function showDetails() {
-    if (!selected) {
-      summary.replaceChildren(...defaultDetails);
+    const day = days.get(selected);
+    hint.hidden = Boolean(day);
+    summary.hidden = !day;
+    if (!day) {
+      summary.replaceChildren();
       return;
     }
     const date = selected;
-    const day = days.get(date) ?? { attendees: assess(date), items: entries(date) };
     const unavailable = day.attendees.filter(person => person.status === 'unavailable');
     const others = day.attendees.filter(person => person.status !== 'unavailable');
     const conflicts = day.items.filter(item => item.conflictPeople?.length);
@@ -70,7 +74,6 @@ export function availabilityMonth(today, assess, name, statusLabel, {
       date >= today && node('div', { className: 'actions' },
         planEvent && button('Plan an event', () => planEvent(date)),
         markUnavailable && button('Mark me unavailable', () => markUnavailable(date))),
-
     );
   }
 
@@ -103,6 +106,7 @@ export function availabilityMonth(today, assess, name, statusLabel, {
         });
         control.setAttribute('aria-label', [dayFormat.format(new Date(date + 'T00:00:00Z')), ...countLabel, availabilityLabel].join(', '));
         control.setAttribute('aria-pressed', 'false');
+        control.setAttribute('aria-controls', summary.id);
         if (date === today) control.setAttribute('aria-current', 'date');
         days.set(date, { control, attendees, items });
         return node('td', {}, control);
@@ -112,6 +116,7 @@ export function availabilityMonth(today, assess, name, statusLabel, {
   }
   function move(offset) {
     month = offsetMonth(month, offset);
+    onMonthChange(month);
     refresh();
   }
   refresh();
@@ -124,6 +129,7 @@ export function availabilityMonth(today, assess, name, statusLabel, {
           button('Today', () => {
             month = today.slice(0, 7);
             selected = today;
+            onMonthChange(month);
             onSelect(today);
             refresh();
           }),
@@ -132,7 +138,8 @@ export function availabilityMonth(today, assess, name, statusLabel, {
       node('div', { className: 'calendar-legend' },
         node('span', {}, calendarIcon('event'), ' Event'),
         node('span', {}, calendarIcon('birthday'), ' Birthday'),
-        node('span', {}, node('span', { className: 'calendar-conflict-key', ariaHidden: 'true' }), ' Unavailable or event conflict')),
+        node('span', {}, node('span', { className: 'calendar-conflict-key', ariaHidden: 'true' }), ' Unavailable or conflict')),
+      hint,
       summary,
     ],
   };

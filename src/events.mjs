@@ -1,6 +1,6 @@
 import { deleteRow, insertRow, putRow, readAllRows, readTable, rpc, updateRow } from './auth.mjs?v=24';
 import { dateAssessment, dateRanking, plannerStatus, sharedSchedules, today } from './calendar.mjs?v=32';
-import { availabilityMonth, calendarIcon } from './availability-month.mjs?v=31';
+import { availabilityMonth, calendarIcon } from './availability-month.mjs?v=33';
 import { plannerEventTiming } from './planned-event.mjs';
 import { button, card, dateLabel, eventTimes, field, form, localInput, node, rememberedDetails, select } from './ui.mjs';
 
@@ -109,13 +109,17 @@ function eventStatus(status) {
   return node('span', { className: 'event-status status-' + status }, label);
 }
 
+function eventConflictBadge(count) {
+  return count > 0 && node('span', { className: 'event-status status-conflict' }, count === 1 ? '1 conflict' : count + ' conflicts');
+}
+
 function eventItem(ctx, event, pending, conflictCount = 0) {
   const row = button(event.title, () => ctx.go('event', event.id), { className: 'event-row' });
   row.replaceChildren(
     node('span', { className: 'event-info' }, node('strong', {}, event.title),
       node('span', { className: 'muted' }, dateRange(event))),
     node('span', { className: 'event-badges' },
-      conflictCount > 0 && node('span', { className: 'event-status status-conflict' }, conflictCount === 1 ? '1 conflict' : conflictCount + ' conflicts'),
+      eventConflictBadge(conflictCount),
       pending ? node('span', { className: 'event-status status-planning' }, 'RSVP for your household') : eventStatus(event.status)),
   );
   return row;
@@ -203,15 +207,33 @@ export async function eventsPage(ctx, initial) {
     && (event.all_day ? (event.ends_at ? event.ends_at.slice(0, 10) > day : event.starts_at.slice(0, 10) >= day)
       : new Date(event.ends_at ?? event.starts_at) >= new Date(day + 'T00:00'));
   const upcoming = nextCalendarEvent(current);
+  const previewDate = upcoming && new Date(upcoming.starts_at).toLocaleDateString(undefined, {
+    month: 'short', day: 'numeric', ...(upcoming.all_day && { timeZone: 'UTC' }),
+  });
+  const nextEvent = upcoming
+    ? rememberedDetails((ctx.view.calendarDetails ??= new Set()), 'next-event', [
+      node('span', { className: 'calendar-next-name' },
+        node('span', { className: 'calendar-next-label' }, 'Next event'),
+        node('strong', {}, upcoming.title)),
+      node('span', { className: 'calendar-next-date' }, previewDate),
+    ], node('p', { className: 'calendar-next-time' }, dateRange(upcoming)),
+    node('div', { className: 'actions' },
+      button(pending(upcoming) ? 'RSVP for your household' : 'View event', () => ctx.go('event', upcoming.id)),
+      eventConflictBadge(conflictsByEvent.get(upcoming.id)?.length),
+      eventStatus(upcoming.status)))
+    : node('p', { className: 'calendar-next-empty' }, 'No upcoming events.');
+  if (upcoming) nextEvent.classList.add('calendar-next');
+  if (initial) {
+    ctx.view.calendarDate = initial;
+    ctx.view.calendarMonth = initial.slice(0, 7);
+  }
+
   const calendar = availabilityMonth(day, date => ctx.roster.map(person => ({
     id: person.user_id, required: true, ...dateAssessment(date, schedules.get(person.user_id), true),
   })), ctx.name, plannerStatus, {
     initialDate: initial ?? ctx.view.calendarDate,
-    defaultDetails: [
-      node('h3', {}, 'Next event'),
-      upcoming ? eventItem(ctx, upcoming, pending(upcoming), conflictsByEvent.get(upcoming.id)?.length)
-        : node('p', { className: 'muted' }, 'No upcoming events.'),
-    ],
+    initialMonth: ctx.view.calendarMonth,
+    onMonthChange: month => { ctx.view.calendarMonth = month; },
     onSelect: date => { ctx.view.calendarDate = date; },
     planEvent: date => ctx.go('planner', { date }),
     markUnavailable: date => ctx.go('schedule', { date }),
@@ -225,7 +247,7 @@ export async function eventsPage(ctx, initial) {
         .map(row => ({ kind: 'birthday', content: () => node('div', { className: 'calendar-birthday' }, calendarIcon('birthday'), row.display_name) })),
     ],
   });
-  const panel = card('Family calendar', calendar.content);
+  const panel = card('Family calendar', nextEvent, calendar.content);
   panel.classList.add('family-calendar');
   return [panel];
 }

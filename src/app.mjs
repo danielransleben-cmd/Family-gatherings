@@ -4,7 +4,7 @@ import { currentUser, login, logout, putRow, readTable, register, rpc, syncRemem
 import { schedulePage } from './calendar.mjs?v=32';
 import { disableDevicePush } from './device-push.mjs';
 import { eventLink, readEventLink, withoutEventLink } from './event-links.mjs';
-import { eventPage, eventsPage, eventPlannerPage } from './events.mjs?v=32';
+import { eventPage, eventsPage, eventPlannerPage } from './events.mjs?v=33';
 import { familyPage, groupSettings } from './family.mjs?v=32';
 import { button, card, field, form, node, select } from './ui.mjs';
 

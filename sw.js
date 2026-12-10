@@ -1,8 +1,8 @@
-const cacheName = 'family-gatherings-shell-32';
+const cacheName = 'family-gatherings-shell-33';
 const shell = [
-  './', './index.html', './privacy.html', './style.css?v=32', './manifest.webmanifest', './icon.svg', './icon-house-192.png', './icon-house-512.png',
-  './src/app.mjs?v=32', './src/calendar-sync.mjs?v=31', './src/alerts.mjs?v=32', './src/device-push.mjs', './src/auth.mjs?v=24', './src/calendar.mjs?v=32', './src/events.mjs?v=32', './src/event-links.mjs', './src/planned-event.mjs', './src/family.mjs?v=32',
-  './src/availability-blocks.mjs', './src/availability-month.mjs?v=31', './src/holidays.mjs', './src/schedule-options.mjs', './src/ui.mjs', './src/scheduling.mjs', './src/shift-conflicts.mjs',
+  './', './index.html', './privacy.html', './style.css?v=33', './manifest.webmanifest', './icon.svg', './icon-house-192.png', './icon-house-512.png',
+  './src/app.mjs?v=33', './src/calendar-sync.mjs?v=31', './src/alerts.mjs?v=32', './src/device-push.mjs', './src/auth.mjs?v=24', './src/calendar.mjs?v=32', './src/events.mjs?v=33', './src/event-links.mjs', './src/planned-event.mjs', './src/family.mjs?v=32',
+  './src/availability-blocks.mjs', './src/availability-month.mjs?v=33', './src/holidays.mjs', './src/schedule-options.mjs', './src/ui.mjs', './src/scheduling.mjs', './src/shift-conflicts.mjs',
 ];
 const shellUrls = new Set(shell.map(path => new URL(path, self.registration.scope).href));
 
