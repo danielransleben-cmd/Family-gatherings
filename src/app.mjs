@@ -3,7 +3,7 @@ import { alertsPage, loadAlerts, notificationSettings, pingAlerts, unreadCount }
 import { currentUser, login, logout, putRow, readTable, register, rpc, syncRememberedSession } from './auth.mjs?v=24';
 import { schedulePage } from './calendar.mjs?v=26';
 import { eventLink, readEventLink, withoutEventLink } from './event-links.mjs';
-import { eventPage, eventsPage, eventPlannerPage } from './events.mjs?v=28';
+import { eventPage, eventsPage, eventPlannerPage } from './events.mjs?v=29';
 import { familyPage, groupSettings } from './family.mjs?v=28';
 import { button, card, field, form, node, select } from './ui.mjs';
 

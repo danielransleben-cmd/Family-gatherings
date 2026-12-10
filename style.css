@@ -496,6 +496,16 @@ nav button[aria-current] { background: #f0e2c8; border-color: #d9c59f; }
   background: currentColor;
 }
 .family-calendar .availability-day-details { background: var(--slate-light); border-color: #cfdbdf; padding: clamp(.65rem, 3vw, 1.2rem); }
+.calendar-day-conflicts {
+  margin-block: .55rem .75rem;
+  padding: .55rem .7rem;
+  border-inline-start: .3rem solid var(--calendar-conflict);
+  border-radius: .5rem;
+  background: #f8efeb;
+}
+.calendar-day-conflicts h4 { margin: 0; color: var(--calendar-conflict); }
+.calendar-day-conflicts ul + h4 { margin-top: .65rem; }
+.calendar-day-conflicts .availability-attendees { margin-top: .2rem; }
 .calendar-day-list { margin-block: .45rem; }
 .calendar-day-list .event-row { background: #f5f8f8; }
 .calendar-birthday { border-radius: .55rem; padding: .65rem .75rem; background: #f7ead3; color: #63491f; }

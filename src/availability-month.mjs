@@ -5,6 +5,7 @@ const weekdayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const labels = { available: 'Available', unavailable: 'Unavailable', uncertain: 'Needs checking' };
 const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const dayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone: 'UTC' });
+const names = new Intl.ListFormat(undefined, { type: 'conjunction' });
 
 export function offsetMonth(month, offset) {
   const first = new Date(month + '-01T00:00:00Z');
@@ -48,14 +49,24 @@ export function availabilityMonth(today, assess, name, statusLabel, {
     }
     const date = selected;
     const day = days.get(date) ?? { attendees: assess(date), items: entries(date) };
+    const unavailable = day.attendees.filter(person => person.status === 'unavailable');
+    const others = day.attendees.filter(person => person.status !== 'unavailable');
+    const conflicts = day.items.filter(item => item.conflictPeople?.length);
+    const people = attendees => node('ul', { className: 'availability-attendees' }, attendees.map(person =>
+      node('li', {}, node('strong', {}, name(person.id)), node('span', {}, statusLabel(person)))));
+
     day.control?.setAttribute('aria-pressed', 'true');
     summary.replaceChildren(
       node('h3', {}, dayFormat.format(new Date(date + 'T00:00:00Z'))),
+      (unavailable.length > 0 || conflicts.length > 0) && node('div', { className: 'calendar-day-conflicts' },
+        unavailable.length > 0 && [node('h4', {}, 'Unavailable'), people(unavailable)],
+        conflicts.length > 0 && [node('h4', {}, 'Reported event conflicts'),
+          node('ul', { className: 'availability-attendees' }, conflicts.map(item =>
+            node('li', {}, node('strong', {}, item.title), node('span', {}, names.format(item.conflictPeople.map(name))))))]),
       day.items.length ? node('ul', { className: 'event-list calendar-day-list' }, day.items.map(item => node('li', {}, item.content())))
         : node('p', { className: 'muted' }, 'No events or birthdays.'),
-      node('details', {}, node('summary', {}, 'Family availability'),
-        node('ul', { className: 'availability-attendees' }, day.attendees.map(person =>
-          node('li', {}, node('strong', {}, name(person.id)), node('span', {}, statusLabel(person)))))),
+      others.length > 0 && node('details', {}, node('summary', {}, unavailable.length ? 'Other family members' : 'Family availability'),
+        people(others)),
       ...(planEvent ? [button('Plan an event', () => planEvent(date))] : []),
     );
   }
@@ -69,7 +80,10 @@ export function availabilityMonth(today, assess, name, statusLabel, {
         if (!date) return node('td');
         const attendees = assess(date);
         const items = entries(date);
-        const state = items.some(item => item.conflict) ? 'unavailable' : dayState(attendees);
+        const status = dayState(attendees);
+        const hasEventConflict = items.some(item => item.conflictPeople?.length);
+        const flagged = status === 'unavailable' || hasEventConflict;
+        const availabilityLabel = hasEventConflict && status !== 'unavailable' ? 'Reported event conflict' : labels[status];
         const kinds = [...new Set(items.map(item => item.kind))];
         const control = button('', () => {
           days.get(selected)?.control.setAttribute('aria-pressed', 'false');
@@ -77,14 +91,14 @@ export function availabilityMonth(today, assess, name, statusLabel, {
           onSelect(date);
           showDetails();
           summary.scrollIntoView({ block: 'nearest' });
-        }, { className: 'availability-day availability-' + state });
+        }, { className: 'availability-day availability-' + (flagged ? 'unavailable' : status) });
         control.append(node('span', {}, String(Number(date.slice(-2)))),
           node('span', { className: 'calendar-markers', ariaHidden: 'true' }, kinds.map(kind => calendarIcon(kind))));
         const countLabel = kinds.map(kind => {
           const count = items.filter(item => item.kind === kind).length;
           return count + ' ' + kind + (count === 1 ? '' : 's');
         });
-        control.setAttribute('aria-label', [dayFormat.format(new Date(date + 'T00:00:00Z')), ...countLabel, labels[state]].join(', '));
+        control.setAttribute('aria-label', [dayFormat.format(new Date(date + 'T00:00:00Z')), ...countLabel, availabilityLabel].join(', '));
         control.setAttribute('aria-pressed', 'false');
         if (date === today) control.setAttribute('aria-current', 'date');
         days.set(date, { control, attendees, items });
@@ -115,7 +129,7 @@ export function availabilityMonth(today, assess, name, statusLabel, {
       node('div', { className: 'calendar-legend' },
         node('span', {}, calendarIcon('event'), ' Event'),
         node('span', {}, calendarIcon('birthday'), ' Birthday'),
-        node('span', {}, node('span', { className: 'calendar-conflict-key', ariaHidden: 'true' }), ' Availability conflict')),
+        node('span', {}, node('span', { className: 'calendar-conflict-key', ariaHidden: 'true' }), ' Unavailable or event conflict')),
       summary,
     ],
   };

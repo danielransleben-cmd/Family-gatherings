@@ -1,6 +1,6 @@
 import { deleteRow, insertRow, putRow, readAllRows, readTable, rpc, updateRow } from './auth.mjs?v=24';
 import { dateAssessment, dateRanking, plannerStatus, sharedSchedules, today } from './calendar.mjs?v=26';
-import { availabilityMonth, calendarIcon } from './availability-month.mjs?v=23';
+import { availabilityMonth, calendarIcon } from './availability-month.mjs?v=29';
 import { plannerEventTiming } from './planned-event.mjs';
 import { button, card, dateLabel, eventTimes, field, form, localInput, node, select } from './ui.mjs';
 
@@ -173,9 +173,10 @@ export async function eventsPage(ctx, initial) {
     sharedSchedules(ctx.group.id),
     readTable('event_conflicts', group),
   ]);
-  const conflictCounts = new Map();
+  const conflictsByEvent = new Map();
   for (const conflict of conflicts) {
-    conflictCounts.set(conflict.event_id, (conflictCounts.get(conflict.event_id) ?? 0) + 1);
+    if (!conflictsByEvent.has(conflict.event_id)) conflictsByEvent.set(conflict.event_id, []);
+    conflictsByEvent.get(conflict.event_id).push(conflict.user_id);
   }
   events.sort((a, b) => (a.starts_at ?? '').localeCompare(b.starts_at ?? ''));
   const birthdayRows = [
@@ -194,15 +195,16 @@ export async function eventsPage(ctx, initial) {
     initialDate: initial ?? ctx.view.calendarDate,
     defaultDetails: [
       node('h3', {}, 'Next event'),
-      upcoming ? eventItem(ctx, upcoming, pending(upcoming), conflictCounts.get(upcoming.id))
+      upcoming ? eventItem(ctx, upcoming, pending(upcoming), conflictsByEvent.get(upcoming.id)?.length)
         : node('p', { className: 'muted' }, 'No upcoming events.'),
     ],
     onSelect: date => { ctx.view.calendarDate = date; },
     planEvent: date => ctx.go('planner', { date }),
     entries: date => [
       ...events.filter(event => eventOccursOn(event, date)).map(event => {
-        const count = conflictCounts.get(event.id) ?? 0;
-        return { kind: 'event', conflict: count > 0, content: () => eventItem(ctx, event, pending(event), count) };
+        const conflictPeople = conflictsByEvent.get(event.id) ?? [];
+        return { kind: 'event', title: event.title, conflictPeople,
+          content: () => eventItem(ctx, event, pending(event), conflictPeople.length) };
       }),
       ...birthdayRows.filter(row => row.birth_month === Number(date.slice(5, 7)) && row.birth_day === Number(date.slice(8)))
         .map(row => ({ kind: 'birthday', content: () => node('div', { className: 'calendar-birthday' }, calendarIcon('birthday'), row.display_name) })),
