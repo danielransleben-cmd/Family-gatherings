@@ -1,6 +1,6 @@
 import { deleteRow, insertRow, putRow, readAllRows, readTable, rpc, updateRow } from './auth.mjs?v=24';
-import { dateAssessment, dateRanking, plannerStatus, sharedSchedules, today } from './calendar.mjs?v=26';
-import { availabilityMonth, calendarIcon } from './availability-month.mjs?v=29';
+import { dateAssessment, dateRanking, plannerStatus, sharedSchedules, today } from './calendar.mjs?v=31';
+import { availabilityMonth, calendarIcon } from './availability-month.mjs?v=31';
 import { plannerEventTiming } from './planned-event.mjs';
 import { button, card, dateLabel, eventTimes, field, form, localInput, node, select } from './ui.mjs';
 
@@ -32,7 +32,7 @@ function dateFields(event = {}) {
 function plannedDateFields(plan) {
   return [
     node('div', { className: 'form-grid' },
-      field('Event date', 'date', { type: 'date', value: plan.date ?? '' }),
+      field('Event date', 'date', { type: 'date', min: today(), value: plan.date ?? '' }),
       field('Start time (optional)', 'start', { type: 'time', value: plan.from ?? '' }),
       field('End time (optional)', 'end', { type: 'time', value: plan.to ?? '' })),
     node('p', { className: 'muted' }, 'Leave both times blank for an all-day event. An earlier end time finishes the next day.'),
@@ -59,8 +59,8 @@ function locationFields(locations, location = '') {
 
 function eventEditor(ctx, event, draft = event, plan, locations = []) {
   return form(event ? 'Save event' : 'Create event', async values => {
-    const start = event?.all_day ? values.start + 'T00:00:00Z' : values.start;
-    const end = event?.all_day && values.end ? values.end + 'T00:00:00Z' : values.end;
+    const start = event?.all_day && !plan ? values.start + 'T00:00:00Z' : values.start;
+    const end = event?.all_day && !plan && values.end ? values.end + 'T00:00:00Z' : values.end;
     const location = values.location === 'custom' ? values['custom-location'].trim()
       : values.location === '' ? '' : locations[Number(values.location)]?.location ?? '';
     if (values.location === 'custom' && !location) throw Error('Enter a custom location name.');
@@ -70,10 +70,13 @@ function eventEditor(ctx, event, draft = event, plan, locations = []) {
       ...(plan ? plannerEventTiming(values.date, start, end) : eventTimes(start, end)),
     };
     if (!details.title) throw Error('Enter an event name.');
+    if (eventHasEnded({ ...details, all_day: details.all_day ?? event?.all_day })) {
+      throw Error('Choose a date and time that still lies ahead.');
+    }
     if (details.status === 'confirmed' && !details.starts_at) throw Error('Choose a date to confirm an event.');
     if (event) {
       await updateRow('events', { id: event.id, group_id: ctx.group.id }, details);
-      return ctx.reload();
+      return plan?.replace ? ctx.go('event', event.id) : ctx.reload();
     }
     const [created] = await insertRow('events', { ...details, group_id: ctx.group.id, creator_id: ctx.user.id });
     return ctx.go('event', created.id);
@@ -113,7 +116,7 @@ function eventItem(ctx, event, pending, conflictCount = 0) {
       node('span', { className: 'muted' }, dateRange(event))),
     node('span', { className: 'event-badges' },
       conflictCount > 0 && node('span', { className: 'event-status status-conflict' }, conflictCount === 1 ? '1 conflict' : conflictCount + ' conflicts'),
-      pending ? node('span', { className: 'event-status status-planning' }, 'RSVP needed') : eventStatus(event.status)),
+      pending ? node('span', { className: 'event-status status-planning' }, 'RSVP for your household') : eventStatus(event.status)),
   );
   return row;
 }
@@ -143,6 +146,16 @@ export function eventOccursOn(event, date) {
   end.setDate(end.getDate() + 1);
   const eventStart = new Date(event.starts_at);
   return eventStart < end && (eventStart >= start || Boolean(event.ends_at && new Date(event.ends_at) > start));
+}
+
+export function eventHasEnded(event, now = new Date()) {
+  if (!event.starts_at) return false;
+  if (event.all_day || !event.ends_at) {
+    const start = event.all_day ? event.starts_at.slice(0, 10) : new Date(event.starts_at).toLocaleDateString('sv-SE');
+    const day = now.toLocaleDateString('sv-SE');
+    return event.all_day && event.ends_at ? event.ends_at.slice(0, 10) <= day : start < day;
+  }
+  return Date.parse(event.ends_at) <= now.getTime();
 }
 
 export function nextCalendarEvent(events, now = new Date()) {
@@ -178,7 +191,8 @@ export async function eventsPage(ctx, initial) {
     if (!conflictsByEvent.has(conflict.event_id)) conflictsByEvent.set(conflict.event_id, []);
     conflictsByEvent.get(conflict.event_id).push(conflict.user_id);
   }
-  events.sort((a, b) => (a.starts_at ?? '').localeCompare(b.starts_at ?? ''));
+  const current = events.filter(event => !eventHasEnded(event));
+  current.sort((a, b) => (a.starts_at ?? '').localeCompare(b.starts_at ?? ''));
   const birthdayRows = [
     ...birthdays.map(row => ({ ...row, display_name: row.user_id === ctx.user.id ? 'My birthday' : ctx.name(row.user_id) + ' · Birthday' })),
     ...dependentBirthdays.map(row => ({ ...row, display_name: row.display_name + ' · Birthday' })),
@@ -188,7 +202,7 @@ export async function eventsPage(ctx, initial) {
   const pending = event => event.status === 'confirmed' && !replied.has(event.id)
     && (event.all_day ? (event.ends_at ? event.ends_at.slice(0, 10) > day : event.starts_at.slice(0, 10) >= day)
       : new Date(event.ends_at ?? event.starts_at) >= new Date(day + 'T00:00'));
-  const upcoming = nextCalendarEvent(events);
+  const upcoming = nextCalendarEvent(current);
   const calendar = availabilityMonth(day, date => ctx.roster.map(person => ({
     id: person.user_id, required: true, ...dateAssessment(date, schedules.get(person.user_id), true),
   })), ctx.name, plannerStatus, {
@@ -200,8 +214,9 @@ export async function eventsPage(ctx, initial) {
     ],
     onSelect: date => { ctx.view.calendarDate = date; },
     planEvent: date => ctx.go('planner', { date }),
+    markUnavailable: date => ctx.go('schedule', { date }),
     entries: date => [
-      ...events.filter(event => eventOccursOn(event, date)).map(event => {
+      ...current.filter(event => eventOccursOn(event, date)).map(event => {
         const conflictPeople = conflictsByEvent.get(event.id) ?? [];
         return { kind: 'event', title: event.title, conflictPeople,
           content: () => eventItem(ctx, event, pending(event), conflictPeople.length) };
@@ -217,30 +232,29 @@ export async function eventsPage(ctx, initial) {
 
 export async function eventPlannerPage(ctx, plan = {}) {
   const group = { group_id: ctx.group.id };
-  const [schedules, events, locations] = await Promise.all([
+  const [schedules, events, locations, candidates] = await Promise.all([
     sharedSchedules(ctx.group.id), readAllRows('events', group, eventColumns),
     rpc('family_event_locations', { p_group: ctx.group.id }),
+    plan.replace ? readTable('events', { ...group, id: plan.replace }) : [],
   ]);
-  const editor = eventEditor(ctx, undefined, undefined, plan, locations);
+  const original = candidates.find(event => event.creator_id === ctx.user.id && event.status !== 'cancelled' && !eventHasEnded(event));
+  if (plan.replace && !original) return [card('This event is no longer available', button('Back to calendar', () => ctx.go('events')))];
+  const editor = eventEditor(ctx, original, original, plan, locations);
   const date = editor.querySelector('[name=date]');
   const confirmation = node('p', { className: 'planner-selection', role: 'status' });
   const ranking = dateRanking(ctx, schedules, slot => {
     date.value = slot.date;
-    if (slot.from) {
-      editor.querySelector('[name=start]').value = slot.from;
-      editor.querySelector('[name=end]').value = slot.to;
-    }
+    editor.querySelector('[name=start]').value = slot.from ?? '';
+    editor.querySelector('[name=end]').value = slot.to ?? '';
     confirmation.textContent = 'Event date set to ' + utcDateLabel.format(new Date(slot.date + 'T00:00:00Z')) + '.';
     date.focus();
   }, plan);
   const noDate = events.filter(event => !event.starts_at && event.status !== 'cancelled');
-  const cancelled = events.filter(event => event.status === 'cancelled');
-  const planner = card('Event planner', ranking, confirmation, editor);
+  const planner = card(original ? 'Reschedule ' + original.title : 'Event planner', ranking, confirmation, editor);
   planner.classList.add('event-planner');
   return [
     planner,
     ...(noDate.length ? [card('Events without a date', eventList(ctx, noDate))] : []),
-    ...(cancelled.length ? [card('Cancelled events', eventList(ctx, cancelled))] : []),
   ];
 }
 
@@ -391,7 +405,9 @@ export async function eventPage(ctx, id) {
     readTable('event_conflicts', eventKey), rpc('event_contributions_list', { p_event: id }),
     rpc('family_event_locations', { p_group: ctx.group.id }),
   ]);
-  if (!event) throw Error('This event is no longer available.');
+  if (!event || eventHasEnded(event)) {
+    return [card('This event is no longer available', button('Back to calendar', () => ctx.go('events')))];
+  }
   const organizer = event.creator_id === ctx.user.id;
   const canPing = organizer && event.status !== 'cancelled' && (!event.starts_at || (event.all_day
     ? (event.ends_at ? event.ends_at.slice(0, 10) > today() : event.starts_at.slice(0, 10) >= today())
@@ -411,6 +427,12 @@ export async function eventPage(ctx, id) {
       eventStatus(event.status),
       event.description && node('p', { className: 'user-text' }, event.description),
       canPing && eventReminder(ctx, event),
+      organizer && event.starts_at && conflicts.length > 0 && event.status !== 'cancelled' && button('Find alternative dates', () => {
+        const start = event.all_day ? null : new Date(event.starts_at);
+        const end = event.ends_at && !event.all_day ? new Date(event.ends_at) : null;
+        const clock = value => value?.toTimeString().slice(0, 5) ?? '';
+        return ctx.go('planner', { date: today(), from: end ? clock(start) : '', to: clock(end), replace: event.id });
+      }),
       (organizer || canDownload) && node('details', {}, node('summary', {}, 'Event options'),
         canDownload && button('Download calendar event', () => calendarFile(event)),
         organizer && node('details', {}, node('summary', {}, 'Edit event'), eventEditor(ctx, event, undefined, undefined, locations)))),

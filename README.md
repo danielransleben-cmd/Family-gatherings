@@ -11,7 +11,8 @@ An installable family calendar and work-rotation planner. The app shell is stati
 - In Account → Calendar sync, connect a Google primary calendar or open the Android calendar picker from the web app. Sync shares only unavailable dates for the next 90 days with the selected family. Clear days still follow your existing schedule and availability. Confirmed events awaiting your RSVP show a badge in the selected day’s details.
 - Manage household members, birthdays, and the shared event location from the household card in Family. Household owners can give another account in the same family group access to the shared household. Opt in to placing birthdays on the wider calendar. Household adults can RSVP for dependents.
 - Report or clear a personal conflict on a planned or confirmed event. The family sees the flag on the event and the calendar date.
-- Open Alerts for reported conflicts, planning updates, RSVP reminders, and shared birthdays coming up in the next week. Configure alert types under Account → Notifications. Optional device notifications check for new alerts in the selected family while the app is open.
+- Open Alerts for reported conflicts, planning updates, RSVP reminders, and shared birthdays coming up in the next week. Configure alert types under Account → Notifications. Opt-in browser notifications can arrive while the app is closed or open. Device alerts are sent when a new event is added or the organizer manually pings for an RSVP.
+- Events that have ended and their related records are removed during the hourly cleanup. All-day events and timed events without a specified end use America/Chicago when determining the end of day. Undated plans are retained.
 - Install the app shell from a supported browser. The service worker caches static application files only. The app needs a connection to read or change family records.
 
 ## Run and verify
@@ -25,7 +26,7 @@ python3 -m http.server 8000
 
 Open `http://localhost:8000/`. The static app points to the existing Supabase project. Keep production family records and all privileged keys out of this public repository. The configured Supabase publishable key identifies the project and is intended for client-side use. Database roles, row-level security, and authenticated family membership enforce record access. Reenter any rotation from the original local-only prototype under the correct account and family.
 
-The applied SQL changes are in `database/`. Apply the schema files in this order for a clean project: initial private scheduling, private group invites, event planning, event participation, item sign-ups, households and birthdays, advanced schedule storage, family app integration, dependent RSVPs, availability blocks, calendar import, shared family invites, availability block editing, private households, event conflicts and alerts, household event details, scheduled family notices, calendar sync, the calendar sync scheduler, the phone calendar handoff, and the household RSVP adults projection. The private-households migration retains adult birthdays previously shared and keeps existing dependent birthdays private until a household adult opts in. Run `database/test_family_access.sql` through a database owner session to verify family isolation. It creates synthetic fixtures in a transaction and rolls them back. It checks outsider and anonymous access, single-use invites, reusable invite acceptance, revocation and expiry, owner-only actions, member RSVPs, household access and revocation, birthday sharing, atomic rotation saves, ownership of availability blocks, and duplicate-safe calendar imports.
+The applied SQL changes are in `database/`. Apply the schema files in this order for a clean project: initial private scheduling, private group invites, event planning, event participation, item sign-ups, households and birthdays, advanced schedule storage, family app integration, dependent RSVPs, availability blocks, calendar import, shared family invites, availability block editing, private households, event conflicts and alerts, household event details, scheduled family notices, calendar sync, the calendar sync scheduler, the phone calendar handoff, the household RSVP adults projection, event retention, device event push, device event push service permissions, and the device event push scheduler. The private-households migration retains adult birthdays previously shared and keeps existing dependent birthdays private until a household adult opts in. Run `database/test_family_access.sql` through a database owner session to verify family isolation. It creates synthetic fixtures in a transaction and rolls them back. It checks outsider and anonymous access, single-use invites, reusable invite acceptance, revocation and expiry, owner-only actions, member RSVPs, household access and revocation, birthday sharing, atomic rotation saves, ownership of availability blocks, and duplicate-safe calendar imports.
 
 ## Production rollout
 
@@ -44,10 +45,15 @@ At this checkpoint, Supabase migrations and the rollback-only family access test
 - On Android Chrome, open Account → Calendar sync → Sync phone calendar → Open calendar picker. Install the calendar helper once if prompted, then retry from Account. The picker uses an expiring, one-use code tied to the signed-in family membership. It uploads unavailable dates, schedules background sync, and returns to the original app without another login.
 - Build the Android helper with Android SDK 35, JDK 21, and Gradle 8.11.1 using `gradle -p android assembleRelease`. Sign the release APK with the same private release key for upgrades and publish it at `downloads/Family-Gatherings-Calendar-Helper.apk`. The `assembleDebug` build retains the web wrapper for device testing. Run `database/test_phone_calendar_handoff.sql` to verify issuance, activation, and revocation with synthetic fixtures.
 
+## Device notification setup
+
+- Deploy `supabase/functions/event-push` with gateway JWT verification disabled. It serves the push public key and uses one-use database tokens to authorize background deliveries. Apply the device event push scheduler after verifying the function can serve the public key.
+- Run `database/test_event_delivery_and_retention.sql` to verify notification eligibility and ended-event removal with rollback-only fixtures.
+
 ## Remaining work
 
 - Verify password recovery and finish Google Calendar OAuth enrollment.
-- Add a schedule screenshot import preview and background push delivery.
+- Add a schedule screenshot import preview.
 - Continue member access management, database policy regressions, small-device and iOS checks, and performance improvements. Bump the service worker cache version whenever the cached asset list or offline shell changes.
 
 ## Bundled calendar parser

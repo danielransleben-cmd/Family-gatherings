@@ -37,7 +37,7 @@ export function calendarSyncCard(user, group, returned) {
   const deviceKey = user.id + ':' + group.id;
   const message = node('p', { className: 'message', role: 'status' });
   const controls = node('div');
-  const reveal = node('details', { open: Boolean(returned) }, node('summary', {}, 'Manage calendar sync'), message, controls);
+  const reveal = node('details', { open: Boolean(returned) }, node('summary', {}, 'Manage calendar sync'), controls);
   const phoneSetup = node('div');
   let started = false;
   let waitingForPhone = false;
@@ -151,7 +151,7 @@ export function calendarSyncCard(user, group, returned) {
   }
 
   function load() {
-    if (!reveal.open || started) return;
+    if (started) return;
     started = true;
     draw(returned).catch(error => {
       report(error.message, true);
@@ -163,5 +163,5 @@ export function calendarSyncCard(user, group, returned) {
   return card('Calendar sync',
     node('p', {}, 'Connect one Google calendar or select calendars from your Android phone to mark unavailable days for ' + group.name + '.'),
     node('p', { className: 'muted' }, 'Your family sees only unavailable dates. Disconnect to remove the synced dates.'),
-    reveal);
+    message, reveal);
 }

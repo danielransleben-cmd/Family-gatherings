@@ -1,11 +1,12 @@
-import { currentUser, putRow, readTable, rpc } from './auth.mjs?v=24';
-import { today } from './calendar.mjs?v=26';
+import { putRow, readTable, rpc } from './auth.mjs?v=24';
+import { devicePushEnabled, devicePushSupported, disableDevicePush, enableDevicePush } from './device-push.mjs';
+import { today } from './calendar.mjs?v=31';
 import { button, card, dateLabel, form, node } from './ui.mjs';
 
 const categories = [
   ['conflicts', 'Reported event conflicts'],
-  ['planning', 'Event planning and confirmations'],
-  ['rsvp_reminders', 'RSVP reminders'],
+  ['planning', 'New events and planning updates'],
+  ['rsvp_reminders', 'RSVP pings from the organizer'],
   ['birthdays', 'Shared birthdays in the next 7 days'],
 ];
 const defaults = { conflicts: true, planning: true, birthdays: true, rsvp_reminders: true };
@@ -25,7 +26,7 @@ function saveDevice(user, settings) {
 }
 
 function groupState(ctx, settings = deviceSettings(ctx.user)) {
-  return settings.groups?.[ctx.group.id] ?? { seen: [], delivered: null };
+  return settings.groups?.[ctx.group.id] ?? { seen: [] };
 }
 
 function saveGroupState(ctx, key, update) {
@@ -85,75 +86,45 @@ export async function loadAlerts(ctx) {
   ];
 }
 
-export async function pingAlerts(ctx, items) {
-  if (!deviceSettings(ctx.user).enabled || typeof Notification === 'undefined'
-      || Notification.permission !== 'granted' || !navigator.serviceWorker) return;
-  async function deliver() {
-    if (currentUser()?.id !== ctx.user.id || !deviceSettings(ctx.user).enabled) return;
-    const { seen, delivered } = groupState(ctx);
-    const ids = items.map(item => item.id);
-    // Start with the current feed on first use so enabling a device does not replay old alerts.
-    if (delivered) {
-      const known = new Set([...seen, ...delivered]);
-      const count = items.filter(item => !known.has(item.id)).length;
-      if (count) {
-        const registration = await navigator.serviceWorker.getRegistration();
-        if (!registration?.active || currentUser()?.id !== ctx.user.id || !deviceSettings(ctx.user).enabled) return;
-        await registration.showNotification('Family Gatherings', {
-          body: count === 1 ? 'You have a new family alert.' : 'You have ' + count + ' new family alerts.',
-          icon: './icon-house-192.png',
-          tag: 'fg-alerts-' + ctx.group.id,
-          data: { groupId: ctx.group.id },
-        });
+export async function notificationSettings(user) {
+  const [saved, subscribed] = await Promise.all([preferences(user), devicePushEnabled(user).catch(() => false)]);
+  const supported = devicePushSupported();
+  let enabled = subscribed;
+  const hint = node('p', { className: 'muted' });
+  hint.setAttribute('role', 'status');
+  const deviceButton = supported && button('', async () => {
+    try {
+      if (enabled) {
+        await disableDevicePush();
+        localStorage.removeItem('fg-device-push-user');
+      } else {
+        await enableDevicePush();
+        localStorage.setItem('fg-device-push-user', user.id);
+        saveDevice(user, { ...deviceSettings(user), enabled: false });
       }
+      enabled = !enabled;
+      draw();
+    } catch (error) {
+      hint.textContent = error.message;
     }
-    if (ids.length) saveGroupState(ctx, 'delivered', previous => [...new Set([...ids, ...(previous ?? [])])].slice(0, 350));
-    else if (!delivered) saveGroupState(ctx, 'delivered', () => []);
+  });
+  function draw() {
+    if (deviceButton) deviceButton.textContent = enabled ? 'Turn off device alerts' : 'Enable device alerts';
+    hint.textContent = enabled
+      ? 'This device can receive new event and RSVP ping notifications while the app is open or closed.'
+      : 'Enable device alerts for new events and RSVP pings from the organizer.';
   }
-  if (navigator.locks) await navigator.locks.request('fg-alerts-' + ctx.user.id, deliver);
-  else await deliver();
-}
-
-export async function notificationSettings(user, action) {
-  const saved = await preferences(user);
-  const settings = deviceSettings(user);
-  const supported = typeof Notification !== 'undefined' && Boolean(navigator.serviceWorker);
-  const enabled = supported && settings.enabled && Notification.permission === 'granted';
-  const hint = node('p', { className: 'muted', role: 'status' },
-    enabled ? 'Device alerts are enabled while Family Gatherings is open.' : 'Device alerts are off. In-app alerts are available in Alerts.');
-  const deviceButton = supported && button(enabled ? 'Turn off device alerts' : 'Enable device alerts', action(async () => {
-    const state = deviceSettings(user);
-    if (state.enabled && Notification.permission === 'granted') {
-      saveDevice(user, { ...state, enabled: false });
-      deviceButton.textContent = 'Enable device alerts';
-      hint.textContent = 'Device alerts are off.';
-      navigator.serviceWorker.getRegistration().then(registration =>
-        registration?.getNotifications().then(notifications => notifications.forEach(notification => notification.close())));
-      return;
-    }
-    if (await Notification.requestPermission() !== 'granted') {
-      hint.textContent = 'Allow notifications in this device’s site settings to enable pings.';
-      return;
-    }
-    const latest = deviceSettings(user);
-    saveDevice(user, {
-      ...latest, enabled: true,
-      groups: Object.fromEntries(Object.entries(latest.groups ?? {}).map(([id, group]) => [id, { ...group, delivered: null }])),
-    });
-    deviceButton.textContent = 'Turn off device alerts';
-    hint.textContent = 'Device alerts enabled. Family Gatherings checks for new alerts while it’s open.';
-    window.dispatchEvent(new Event('fg-alerts-refresh'));
-  }));
+  draw();
   return card('Notifications',
     form('Save notification preferences', async values => {
       await putRow('notification_preferences', { user_id: user.id },
         Object.fromEntries(categories.map(([key]) => [key, Boolean(values[key])])));
       window.dispatchEvent(new Event('fg-alerts-refresh'));
       return 'Notification preferences saved.';
-    }, categories.map(([key, label]) => node('label', { className: 'check' },
+    }, node('p', { className: 'muted' }, 'Conflicts and birthdays appear in Alerts.'), categories.map(([key, label]) => node('label', { className: 'check' },
       node('input', { type: 'checkbox', name: key, checked: saved[key] }), label))),
     hint, deviceButton,
-    !supported && node('p', { className: 'muted' }, 'This browser does not support device alerts for this app.'));
+    !supported && node('p', { className: 'muted' }, 'On iPhone or iPad, add Family Gatherings to your Home Screen, then enable alerts from there.'));
 }
 
 export async function alertsPage(ctx) {

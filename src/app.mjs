@@ -1,9 +1,10 @@
-import { calendarSyncCard, stopDeviceCalendarSync } from './calendar-sync.mjs?v=30';
-import { alertsPage, loadAlerts, notificationSettings, pingAlerts, unreadCount } from './alerts.mjs?v=26';
+import { calendarSyncCard, stopDeviceCalendarSync } from './calendar-sync.mjs?v=31';
+import { alertsPage, loadAlerts, notificationSettings, unreadCount } from './alerts.mjs?v=31';
 import { currentUser, login, logout, putRow, readTable, register, rpc, syncRememberedSession } from './auth.mjs?v=24';
-import { schedulePage } from './calendar.mjs?v=26';
+import { schedulePage } from './calendar.mjs?v=31';
+import { disableDevicePush } from './device-push.mjs';
 import { eventLink, readEventLink, withoutEventLink } from './event-links.mjs';
-import { eventPage, eventsPage, eventPlannerPage } from './events.mjs?v=29';
+import { eventPage, eventsPage, eventPlannerPage } from './events.mjs?v=31';
 import { familyPage, groupSettings } from './family.mjs?v=28';
 import { button, card, field, form, node, select } from './ui.mjs';
 
@@ -29,7 +30,6 @@ function refreshAlerts() {
     if (alertContext !== ctx || currentUser()?.id !== ctx.user.id) return;
     alertItems = items;
     updateAlertButton();
-    return pingAlerts(ctx, items);
   }).catch(() => {}).finally(() => {
     if (alertRequest === ctx) alertRequest = undefined;
   });
@@ -41,6 +41,9 @@ function updateAlertButton() {
 }
 window.setInterval(refreshAlerts, 60000);
 window.addEventListener('fg-alerts-refresh', refreshAlerts);
+navigator.serviceWorker?.addEventListener('message', event => {
+  if (event.data?.type === 'family-event-push') refreshAlerts();
+});
 window.addEventListener('online', refreshAlerts);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refreshAlerts();
@@ -149,17 +152,7 @@ async function accountPage(user, input, group) {
   const key = { user_id: user.id };
   const [[profile], notifications] = await Promise.all([readTable('profiles', key), notificationSettings(user, action)]);
   if (input === 'notifications') return [notifications, button('Back to Account', () => go('account'))];
-  return [
-    card('Account', node('p', { className: 'muted' }, user.email ?? ''),
-      form('Save display name', async values => {
-        const display_name = values.display.trim();
-        if (!display_name) throw Error('Enter the name you want your family to see.');
-        await putRow('profiles', key, { display_name });
-        return 'Display name saved.';
-      }, field('Display name', 'display', { value: profile?.display_name ?? '', required: true, maxLength: 100 })),
-      button('Sign out', signOut)),
-    calendarSyncCard(user, group, new URL(location.href).searchParams.get('calendar_sync')),
-    notifications,
+  const familyOptions = [
     card('Join a family', form('Accept invitation', async values => {
       const code = values.invite.trim().replace(/^.*#invite=/, '');
       groupId = await rpc('join_family_group', { p_token: code });
@@ -178,10 +171,24 @@ async function accountPage(user, input, group) {
       await go('family');
     }, field('Family name', 'family', { required: true, maxLength: 100 }))),
   ];
+  return [
+    card('Account', node('p', { className: 'muted' }, user.email ?? ''),
+      form('Save display name', async values => {
+        const display_name = values.display.trim();
+        if (!display_name) throw Error('Enter the name you want your family to see.');
+        await putRow('profiles', key, { display_name });
+        return 'Display name saved.';
+      }, field('Display name', 'display', { value: profile?.display_name ?? '', required: true, maxLength: 100 })),
+      button('Sign out', signOut)),
+    calendarSyncCard(user, group, new URL(location.href).searchParams.get('calendar_sync')),
+    notifications,
+    ...(group && !pendingInvite ? [node('details', {}, node('summary', {}, 'Join or start another family'), familyOptions)] : familyOptions),
+  ];
 }
 
 async function signOut() {
-  await stopDeviceCalendarSync();
+  await Promise.allSettled([stopDeviceCalendarSync(), disableDevicePush()]);
+  try { localStorage.removeItem('fg-device-push-user'); } catch {}
   groupId = undefined;
   groupViews.clear();
   pendingInvite = '';
@@ -260,7 +267,9 @@ async function render({ keepContent = false } = {}) {
       updateAlertButton();
       const pages = { events: eventsPage, event: eventPage, schedule: schedulePage, alerts: alertsPage,
         planner: eventPlannerPage, family: familyPage,
-        account: async () => [...await accountPage(user, pageInput, group), ...(pageInput ? [] : await groupSettings(ctx))] };
+        account: async () => [...await accountPage(user, pageInput, group), ...(pageInput || group.owner_id !== user.id ? [] : [
+          node('details', {}, node('summary', {}, 'Manage family'), await groupSettings(ctx)),
+        ])] };
       content = await pages[page](ctx, pageInput);
     }
     if (id === renderId) {

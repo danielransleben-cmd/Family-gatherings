@@ -184,10 +184,10 @@ function holidayEditor(own, ownKeys) {
   }, year, node('p', { className: 'muted' }, 'Check the dates your employer gives you off, including observed dates when applicable.'), choices);
 }
 
-function plansEditor(ctx, own, ownKeys) {
+function plansEditor(ctx, own, ownKeys, startDate = today()) {
   const audience = select('Who is unavailable?', 'audience', [['self', 'I’m unavailable'], ['kids', 'Kids are away']]);
   const type = select('Repeats', 'repeat', [['once', 'One time'], ['weekends', 'Selected weekends each month']], 'once');
-  const firstDay = node('input', { name: 'first', type: 'date', required: true, value: today() });
+  const firstDay = node('input', { name: 'first', type: 'date', required: true, value: startDate });
   const lastDay = node('input', { name: 'last', type: 'date' });
   const endHint = node('span');
   const startsOn = select('Weekend starts on', 'weekend', weekendSpans, '5');
@@ -348,7 +348,7 @@ function unavailableDateList(ctx, schedule) {
   draw(schedule);
   return node('details', {}, node('summary', {}, 'Unavailable dates'),
     node('p', { className: 'muted' }, 'Work and manual dates cover the next 90 days. Synced calendar lists every date from the latest sync.'),
-    button('Refresh dates', async () => {
+    button('Reload saved dates', async () => {
       status.textContent = 'Refreshing dates…';
       try {
         draw((await sharedSchedules(ctx.group.id)).get(ctx.user.id));
@@ -357,7 +357,7 @@ function unavailableDateList(ctx, schedule) {
     }), status, sections);
 }
 
-export async function schedulePage(ctx) {
+export async function schedulePage(ctx, input) {
   const own = (await sharedSchedules(ctx.group.id)).get(ctx.user.id);
   const ownKeys = { group_id: ctx.group.id, user_id: ctx.user.id };
   const dates = Object.entries(own?.overrides ?? {}).sort();
@@ -365,10 +365,11 @@ export async function schedulePage(ctx) {
     await deleteRow('schedule_overrides', { ...ownKeys, day });
     await ctx.reload();
   });
-  return [
-    card('My availability', unavailableDateList(ctx, own)),
+  const availability = card('My availability', unavailableDateList(ctx, own));
+  const plans = card('Add unavailable dates', plansEditor(ctx, own, ownKeys, input?.date));
+  const settings = node('details', { open: ctx.view.scheduleSettings ?? false },
+    node('summary', {}, 'Edit work schedule and exceptions'),
     card('Work schedule', rotationEditor(ctx, own?.rotation ? own : undefined)),
-    card('Plans and weekends', plansEditor(ctx, own, ownKeys)),
     card('Employer holidays', holidayEditor(own, ownKeys),
       node('details', {}, node('summary', {}, 'Add a custom holiday'),
         form('Save custom holiday', async values => {
@@ -382,8 +383,9 @@ export async function schedulePage(ctx) {
         await ctx.reload();
       }, field('Date', 'day', { type: 'date', required: true }), select('Availability', 'status', statusLabels)),
       node('ul', { className: 'records' }, dates.map(([day, status]) =>
-        node('li', {}, day + ' · ' + status, button('Remove', removeException(day)))))),
-  ];
+        node('li', {}, day + ' · ' + status, button('Remove', removeException(day)))))));
+  settings.ontoggle = () => { ctx.view.scheduleSettings = settings.open; };
+  return [...(input?.date ? [plans, availability] : [availability, plans]), settings];
 }
 
 const formatters = new Map();
@@ -498,7 +500,7 @@ export function dateRanking(ctx, schedules, pick, initial = {}) {
   const first = initial.date ?? today();
   const last = new Date(first + 'T00:00:00Z');
   last.setUTCDate(last.getUTCDate() + 13);
-  const results = node('ol', { className: 'planner-results' });
+  const results = node('div', { className: 'planner-results' });
   const includeKids = node('input', { type: 'checkbox' });
   const checks = ctx.roster.map(member => ({
     ...member,
@@ -521,11 +523,18 @@ export function dateRanking(ctx, schedules, pick, initial = {}) {
         }));
         return { date, attendees, ...ranking(attendees) };
       }).sort(compareOptions);
-    results.replaceChildren(...dates.slice(0, 31).map(({ date, attendees, available }) =>
-      node('li', {}, button(holidayFormatter.format(new Date(date + 'T00:00:00Z')) + ' · ' + available + ' available',
+    const options = dates.slice(0, 31).map(({ date, attendees, available }) => {
+      const unavailable = attendees.filter(person => person.status === 'unavailable').length;
+      const uncertain = attendees.length - available - unavailable;
+      const summary = [available + ' available', unavailable && unavailable + ' unavailable',
+        uncertain && uncertain + ' need checking'].filter(Boolean).join(' · ');
+      return node('li', {}, button(holidayFormatter.format(new Date(date + 'T00:00:00Z')) + ' · ' + summary,
         () => pick({ date, from: values.from, to: values.to }), { className: 'rank-date' }),
       node('details', {}, node('summary', {}, 'Availability details'),
-        node('ul', {}, attendees.map(person => node('li', {}, ctx.name(person.id) + ' · ' + plannerStatus(person))))))));
+        node('ul', {}, attendees.map(person => node('li', {}, ctx.name(person.id) + ' · ' + plannerStatus(person))))));
+    });
+    results.replaceChildren(node('ol', {}, options.slice(0, 3)),
+      options.length > 3 && node('details', {}, node('summary', {}, 'More dates'), node('ol', { start: 4 }, options.slice(3))));
     return dates.length > 31 ? 'Showing the 31 highest-ranked dates.' : '';
   }, filters,
   node('div', { className: 'form-grid' },

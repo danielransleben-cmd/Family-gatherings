@@ -31,7 +31,7 @@ export function dayState(attendees) {
 }
 
 export function availabilityMonth(today, assess, name, statusLabel, {
-  initialDate, defaultDetails = [], planEvent, entries = () => [], onSelect = () => {},
+  initialDate, defaultDetails = [], planEvent, markUnavailable, entries = () => [], onSelect = () => {},
 } = {}) {
   let month = (initialDate ?? today).slice(0, 7);
   let selected = initialDate;
@@ -67,7 +67,10 @@ export function availabilityMonth(today, assess, name, statusLabel, {
         : node('p', { className: 'muted' }, 'No events or birthdays.'),
       others.length > 0 && node('details', {}, node('summary', {}, unavailable.length ? 'Other family members' : 'Family availability'),
         people(others)),
-      ...(planEvent ? [button('Plan an event', () => planEvent(date))] : []),
+      date >= today && node('div', { className: 'actions' },
+        planEvent && button('Plan an event', () => planEvent(date)),
+        markUnavailable && button('Mark me unavailable', () => markUnavailable(date))),
+
     );
   }
 
