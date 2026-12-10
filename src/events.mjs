@@ -5,6 +5,7 @@ import { plannerEventTiming } from './planned-event.mjs';
 import { button, card, dateLabel, eventTimes, field, form, localInput, node, select } from './ui.mjs';
 
 const responses = [['yes', 'Yes'], ['no', 'No']];
+const peopleList = new Intl.ListFormat('en', { type: 'conjunction' });
 const eventStatuses = [['planning', 'Planning'], ['confirmed', 'Confirmed'], ['cancelled', 'Cancelled']];
 
 const utcDateLabel = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
@@ -249,35 +250,79 @@ function householdChoice(ctx, households) {
   return { picker, preferred };
 }
 
-function rsvpCard(ctx, event, households, rsvps, dependents) {
-  const personal = rsvps.find(reply => reply.user_id === ctx.user.id);
+function rsvpCard(ctx, event, households, adults, children, adultReplies, childReplies) {
+  if (event.status === 'cancelled') return null;
+  const { picker, preferred } = householdChoice(ctx, households);
+  const choice = picker?.querySelector('select');
+  if (choice && households.some(household => household.id === ctx.view.rsvpHousehold)) choice.value = ctx.view.rsvpHousehold;
+
+  const controls = node('div');
+  function draw() {
+    const household = households.find(row => row.id === choice?.value) ?? preferred;
+    const householdId = household?.id ?? null;
+    const adultIds = [ctx.user.id, ...adults.filter(row => row.household_id === householdId)
+      .map(row => row.user_id).filter(id => id !== ctx.user.id)];
+    const householdChildren = children.filter(row => row.household_id === householdId);
+    const names = [...adultIds.map(id => ctx.name(id)), ...householdChildren.map(row => row.display_name)];
+    const replies = [
+      ...adultIds.map(id => adultReplies.find(row => row.user_id === id)?.response),
+      ...householdChildren.map(child => childReplies.find(row => row.dependent_id === child.id)?.response),
+    ];
+
+    const feedback = node('p', { className: 'message' });
+    feedback.setAttribute('role', 'status');
+    const actions = node('div', { className: 'actions rsvp-actions' });
+    for (const [value, caption] of responses) {
+      const selected = replies.every(reply => reply === value);
+      const control = button(caption, async () => {
+        const buttons = Array.from(actions.querySelectorAll('button'));
+        buttons.forEach(item => { item.disabled = true; });
+        if (choice) choice.disabled = true;
+        feedback.classList.remove('message-error');
+        feedback.textContent = 'Saving your RSVP…';
+        try {
+          await rpc('save_household_event_rsvp', { p_event: event.id, p_household: householdId, p_response: value });
+          await ctx.reload();
+        } catch (error) {
+          feedback.classList.add('message-error');
+          feedback.textContent = 'Could not save your RSVP. ' + error.message;
+        } finally {
+          buttons.forEach(item => { item.disabled = false; });
+          if (choice) choice.disabled = false;
+        }
+      }, { className: selected ? 'primary' : '' });
+      control.setAttribute('aria-pressed', String(selected));
+      actions.append(control);
+    }
+    controls.replaceChildren(
+      node('h3', {}, household ? 'Reply for ' + household.name : 'Reply for yourself'),
+      household && node('p', {}, 'Includes ' + peopleList.format(names) + '.'),
+      actions,
+      replies.some(reply => reply === 'yes' || reply === 'no') && node('p', { className: 'muted' },
+        replies.every(reply => reply === replies[0])
+          ? 'RSVP saved as ' + (replies[0] === 'yes' ? 'Yes.' : 'No.')
+          : 'Replies differ. Choose Yes or No to update everyone listed.'),
+      feedback);
+  }
+
+  if (choice) choice.onchange = () => {
+    ctx.view.rsvpHousehold = choice.value;
+    draw();
+  };
+  draw();
+  return card('RSVP', picker, controls);
+}
+
+function familyResponsesCard(ctx, adultReplies, childReplies) {
   const counts = responses.map(([key, caption]) => {
     const names = [
-      ...rsvps.filter(row => row.response === key).map(row => ctx.name(row.user_id)),
-      ...dependents.filter(row => row.response === key).map(row => row.display_name),
+      ...adultReplies.filter(row => row.response === key).map(row => ctx.name(row.user_id)),
+      ...childReplies.filter(row => row.response === key).map(row => row.display_name),
     ];
     return node('details', {}, node('summary', {}, caption + ' · ' + names.length),
       names.length ? node('ul', {}, names.map(name => node('li', {}, name))) : node('p', { className: 'muted' }, 'No responses yet.'));
   });
-  const { picker, preferred } = householdChoice(ctx, households);
-  const canReply = event.status !== 'cancelled';
-  return card('RSVP',
-    canReply && preferred && node('p', { className: 'muted' }, picker
-      ? 'Your reply includes the adults and dependents in the selected household.'
-      : 'Your reply includes everyone in ' + preferred.name + '.'),
-    canReply && picker,
-    canReply && node('div', { className: 'actions rsvp-actions' }, responses.map(([value, caption]) => {
-      const selected = personal?.response === value;
-      const control = button(caption, ctx.action(async () => {
-        await rpc('save_household_event_rsvp', {
-          p_event: event.id, p_household: picker?.querySelector('select').value ?? preferred?.id ?? null, p_response: value,
-        });
-        await ctx.reload();
-      }), { className: selected ? 'primary' : '' });
-      control.setAttribute('aria-pressed', String(selected));
-      return control;
-    })),
-    node('div', { className: 'rsvp-counts' }, counts));
+  return card('Family responses', node('div', { className: 'rsvp-counts' }, counts));
 }
 
 function contributionsCard(ctx, event, households, contributions) {
@@ -334,10 +379,11 @@ function conflictsCard(ctx, event, conflicts) {
 
 export async function eventPage(ctx, id) {
   const eventKey = { group_id: ctx.group.id, event_id: id };
-  const [[event], rsvps, comments, households, dependents, dependentReplies, sharedReplies, conflicts, contributions, locations] = await Promise.all([
+  const [[event], rsvps, comments, households, householdAdults, dependents, dependentReplies, sharedReplies, conflicts, contributions, locations] = await Promise.all([
     readTable('events', { id, group_id: ctx.group.id }),
     readTable('event_rsvps', eventKey), readTable('event_comments', eventKey),
     readTable('households', { group_id: ctx.group.id }),
+    rpc('household_rsvp_adults', { p_group: ctx.group.id }),
     readTable('dependents', { group_id: ctx.group.id }), readTable('dependent_rsvps', eventKey),
     rpc('shared_dependent_rsvps', { p_group: ctx.group.id, p_event: id }),
     readTable('event_conflicts', eventKey), rpc('event_contributions_list', { p_event: id }),
@@ -366,7 +412,8 @@ export async function eventPage(ctx, id) {
       (organizer || canDownload) && node('details', {}, node('summary', {}, 'Event options'),
         canDownload && button('Download calendar event', () => calendarFile(event)),
         organizer && node('details', {}, node('summary', {}, 'Edit event'), eventEditor(ctx, event, undefined, undefined, locations)))),
-    rsvpCard(ctx, event, households, rsvps, householdResponses),
+    rsvpCard(ctx, event, households, householdAdults, dependents, rsvps, dependentReplies),
+    familyResponsesCard(ctx, rsvps, householdResponses),
     contributionsCard(ctx, event, households, contributions),
     conflictsCard(ctx, event, conflicts),
     node('details', { className: 'event-discussion' }, node('summary', {}, 'Discussion' + (comments.length ? ' (' + comments.length + ')' : '')),

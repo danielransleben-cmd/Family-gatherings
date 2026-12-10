@@ -120,7 +120,7 @@ function privateHousehold(ctx, household, members, dependents) {
         await ctx.reload();
       }, field('Name', 'name', { required: true, maxLength: 100 }))),
     owner && householdDetails(ctx, 'access-' + household.id, 'Share household with another account',
-      node('p', { className: 'muted' }, 'Choose someone who already joined this family group. They’ll be able to edit household records and manage RSVPs for children.'),
+      node('p', { className: 'muted' }, 'Choose someone who already joined this family group. They’ll be able to edit household records and send a Yes or No RSVP for everyone in this household.'),
       available.length ? form('Grant household access', async values => {
         await insertRow('household_members', { ...householdKey, user_id: values.account });
         await ctx.reload();

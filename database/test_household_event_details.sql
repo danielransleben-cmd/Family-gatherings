@@ -4,7 +4,8 @@ insert into auth.users (id) values
   ('2f043ec9-2da8-479e-b37e-5220197e0012'),
   ('2f043ec9-2da8-479e-b37e-5220197e0013'),
   ('2f043ec9-2da8-479e-b37e-5220197e0014'),
-  ('2f043ec9-2da8-479e-b37e-5220197e0015');
+  ('2f043ec9-2da8-479e-b37e-5220197e0015'),
+  ('2f043ec9-2da8-479e-b37e-5220197e0016');
 set local role authenticated;
 do $$
 declare
@@ -13,6 +14,7 @@ declare
   awaiting constant uuid := '2f043ec9-2da8-479e-b37e-5220197e0013';
   declined constant uuid := '2f043ec9-2da8-479e-b37e-5220197e0014';
   outsider constant uuid := '2f043ec9-2da8-479e-b37e-5220197e0015';
+  second_partner constant uuid := '2f043ec9-2da8-479e-b37e-5220197e0016';
   family uuid;
   gathering uuid;
   home uuid;
@@ -30,23 +32,37 @@ begin
   perform public.join_family_group(invite);
   perform set_config('request.jwt.claim.sub', declined::text, true);
   perform public.join_family_group(invite);
+  perform set_config('request.jwt.claim.sub', second_partner::text, true);
+  perform public.join_family_group(invite);
 
   perform set_config('request.jwt.claim.sub', host::text, true);
   insert into public.events (group_id, creator_id, title, starts_at)
     values (family, host, 'Synthetic picnic', now() + interval '1 week') returning id into gathering;
   insert into public.households (group_id, manager_id, name) values (family, host, 'Synthetic household') returning id into home;
-  insert into public.household_members (household_id, group_id, user_id) values (home, family, partner);
+  insert into public.household_members (household_id, group_id, user_id)
+    values (home, family, partner), (home, family, second_partner);
+  if (select count(*) from public.household_rsvp_adults(family) where household_id = home) <> 3 then
+    raise exception 'The owner cannot see the adults covered by their RSVP';
+  end if;
+  perform public.save_household_event_rsvp(gathering, home, 'yes');
+  if (select count(*) from public.event_rsvps where event_id = gathering and response = 'yes') <> 3
+    or exists (select 1 from public.event_rsvps where event_id = gathering and user_id in (declined, awaiting)) then
+    raise exception 'The owner RSVP omitted a linked account or included an unrelated adult';
+  end if;
   insert into public.dependents (household_id, group_id, display_name) values (home, family, 'Synthetic dependent') returning id into kid;
 
   perform set_config('request.jwt.claim.sub', partner::text, true);
+  if (select count(*) from public.household_rsvp_adults(family) where household_id = home) <> 3 then
+    raise exception 'A shared household member cannot see the adults covered by their RSVP';
+  end if;
   perform public.save_household_event_location(home, '  Synthetic Porch  ');
   perform public.save_household_event_rsvp(gathering, home, 'yes');
-  if (select count(*) from public.event_rsvps where event_id = gathering and response = 'yes') <> 2
+  if (select count(*) from public.event_rsvps where event_id = gathering and response = 'yes') <> 3
     or not exists (select 1 from public.dependent_rsvps where dependent_id = kid and event_id = gathering and response = 'yes') then
     raise exception 'Household RSVP omitted a linked adult or dependent';
   end if;
   perform public.save_household_event_rsvp(gathering, home, 'no');
-  if (select count(*) from public.event_rsvps where event_id = gathering and response = 'no') <> 2 then
+  if (select count(*) from public.event_rsvps where event_id = gathering and response = 'no') <> 3 then
     raise exception 'Co-manager could not change the household answer';
   end if;
   perform public.save_household_event_rsvp(gathering, home, 'yes');
@@ -60,7 +76,16 @@ begin
 
   perform set_config('request.jwt.claim.sub', declined::text, true);
   perform public.save_household_event_rsvp(gathering, null, 'no');
+  perform set_config('request.jwt.claim.sub', host::text, true);
+  perform public.save_household_event_rsvp(gathering, home, 'yes');
+  if (select response from public.event_rsvps where event_id = gathering and user_id = declined) is distinct from 'no' then
+    raise exception 'A household RSVP overwrote an unrelated adult response';
+  end if;
+
   perform set_config('request.jwt.claim.sub', awaiting::text, true);
+  if exists (select 1 from public.household_rsvp_adults(family)) then
+    raise exception 'An unrelated relative can read the household RSVP roster';
+  end if;
   insert into public.event_rsvps (event_id, group_id, user_id, response) values (gathering, family, awaiting, 'maybe');
   begin
     perform public.save_household_event_rsvp(gathering, home, 'no');
