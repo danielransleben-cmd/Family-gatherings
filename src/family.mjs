@@ -1,5 +1,5 @@
 import { deleteRow, insertRow, putRow, readTable, rpc, updateRow } from './auth.mjs?v=24';
-import { button, card, copyableLink, dateLabel, field, form, node, select } from './ui.mjs';
+import { button, card, copyableLink, dateLabel, field, form, node, rememberedDetails, select } from './ui.mjs';
 
 function birthdayFields(existing) {
   return node('div', { className: 'form-grid' },
@@ -87,13 +87,7 @@ function shareBirthday(existing, groupName) {
 }
 
 function householdDetails(ctx, key, label, ...content) {
-  const open = (ctx.view.householdDetails ??= new Set());
-  const details = node('details', { open: open.has(key) }, node('summary', {}, label), content);
-  details.ontoggle = () => {
-    if (details.open) open.add(key);
-    else open.delete(key);
-  };
-  return details;
+  return rememberedDetails((ctx.view.householdDetails ??= new Set()), key, label, content);
 }
 
 function privateHousehold(ctx, household, members, dependents) {
@@ -106,54 +100,55 @@ function privateHousehold(ctx, household, members, dependents) {
     node('h3', {}, 'People'),
     node('ul', { className: 'records' },
       node('li', {}, ctx.name(household.manager_id), node('span', { className: 'muted' }, 'Household owner')),
-      added.map(row => node('li', {}, ctx.name(row.user_id), owner
-        ? button('Remove access', ctx.action(async () => {
-          if (!window.confirm('Remove this account’s access to your household?')) return;
-          await deleteRow('household_members', { household_id: household.id, user_id: row.user_id });
-          await ctx.reload();
-        }))
-        : node('span', { className: 'muted' }, 'Shared access'))),
+      added.map(row => node('li', {}, ctx.name(row.user_id), node('span', { className: 'muted' }, 'Shared access'))),
       dependents.map(person => node('li', {}, person.display_name, node('span', { className: 'muted' }, 'Child')))),
-    householdDetails(ctx, 'add-dependent-' + household.id, 'Add child',
-      form('Add to household', async values => {
-        await insertRow('dependents', { ...householdKey, display_name: values.name.trim() });
-        await ctx.reload();
-      }, field('Name', 'name', { required: true, maxLength: 100 }))),
-    owner && householdDetails(ctx, 'access-' + household.id, 'Share household with another account',
-      node('p', { className: 'muted' }, 'Choose someone who already joined this family group. They’ll be able to edit household records and send a Yes or No RSVP for everyone in this household.'),
-      available.length ? form('Grant household access', async values => {
-        await insertRow('household_members', { ...householdKey, user_id: values.account });
-        await ctx.reload();
-      }, select('Family member', 'account', available.map(row => [row.user_id, ctx.name(row.user_id)])))
-        : node('p', {}, 'Invite their account to the family group from Account first.')),
-    householdDetails(ctx, 'event-location-' + household.id,
-      household.event_location ? 'Edit house location' : 'Add house location',
-      household.event_location && node('p', {}, household.event_location),
-      form('Save location', async values => {
-        await rpc('save_household_event_location', { p_household: household.id, p_location: values.location.trim() });
-        await ctx.reload();
-      }, field('House location', 'location', { maxLength: 300, value: household.event_location ?? '' }),
-      node('p', { className: 'muted' }, 'An address or nickname appears in this family’s event location menu. Clear the field to remove it.'))),
-    householdDetails(ctx, 'settings-' + household.id, 'Household settings',
-      owner ? form('Rename household', async values => {
-        await updateRow('households', { id: household.id }, { name: values.name.trim() });
-        await ctx.reload();
-      }, field('Household name', 'name', { required: true, maxLength: 100, value: household.name }))
-        : button('Leave household', ctx.action(async () => {
-          if (!window.confirm('Leave this household? You will lose access until the owner adds you again.')) return;
-          await deleteRow('household_members', { household_id: household.id, user_id: ctx.user.id });
+    householdDetails(ctx, 'manage-' + household.id, 'Manage household',
+      householdDetails(ctx, 'add-dependent-' + household.id, 'Add child',
+        form('Add to household', async values => {
+          await insertRow('dependents', { ...householdKey, display_name: values.name.trim() });
           await ctx.reload();
-        })),
-      dependents.map(person => householdDetails(ctx, 'edit-' + person.id, 'Edit ' + person.display_name,
-        form('Save name', async values => {
-          await updateRow('dependents', { id: person.id }, { display_name: values.name.trim() });
+        }, field('Name', 'name', { required: true, maxLength: 100 }))),
+      owner && householdDetails(ctx, 'access-' + household.id, 'Share household with another account',
+        node('p', { className: 'muted' }, 'Choose someone who already joined this family group. They’ll be able to edit household records and send a Yes or No RSVP for everyone in this household.'),
+        available.length ? form('Grant household access', async values => {
+          await insertRow('household_members', { ...householdKey, user_id: values.account });
           await ctx.reload();
-        }, field('Name', 'name', { required: true, maxLength: 100, value: person.display_name })),
-        button('Remove child', ctx.action(async () => {
-          if (!window.confirm('Remove this child and their RSVPs from the household?')) return;
-          await deleteRow('dependents', { id: person.id });
+        }, select('Family member', 'account', available.map(row => [row.user_id, ctx.name(row.user_id)])))
+          : !added.length && node('p', {}, 'Invite their account to the family group from Account first.'),
+        added.length > 0 && node('ul', { className: 'records' }, added.map(row => node('li', {}, ctx.name(row.user_id),
+          button('Remove access', ctx.action(async () => {
+            if (!window.confirm('Remove this account’s access to your household?')) return;
+            await deleteRow('household_members', { household_id: household.id, user_id: row.user_id });
+            await ctx.reload();
+          })))))),
+      householdDetails(ctx, 'event-location-' + household.id,
+        household.event_location ? 'Edit house location' : 'Add house location',
+        household.event_location && node('p', {}, household.event_location),
+        form('Save location', async values => {
+          await rpc('save_household_event_location', { p_household: household.id, p_location: values.location.trim() });
           await ctx.reload();
-        }))))));
+        }, field('House location', 'location', { maxLength: 300, value: household.event_location ?? '' }),
+        node('p', { className: 'muted' }, 'An address or nickname appears in this family’s event location menu. Clear the field to remove it.'))),
+      householdDetails(ctx, 'settings-' + household.id, 'Household settings',
+        owner ? form('Rename household', async values => {
+          await updateRow('households', { id: household.id }, { name: values.name.trim() });
+          await ctx.reload();
+        }, field('Household name', 'name', { required: true, maxLength: 100, value: household.name }))
+          : button('Leave household', ctx.action(async () => {
+            if (!window.confirm('Leave this household? You will lose access until the owner adds you again.')) return;
+            await deleteRow('household_members', { household_id: household.id, user_id: ctx.user.id });
+            await ctx.reload();
+          })),
+        dependents.map(person => householdDetails(ctx, 'edit-' + person.id, 'Edit ' + person.display_name,
+          form('Save name', async values => {
+            await updateRow('dependents', { id: person.id }, { display_name: values.name.trim() });
+            await ctx.reload();
+          }, field('Name', 'name', { required: true, maxLength: 100, value: person.display_name })),
+          button('Remove child', ctx.action(async () => {
+            if (!window.confirm('Remove this child and their RSVPs from the household?')) return;
+            await deleteRow('dependents', { id: person.id });
+            await ctx.reload();
+          })))))));
 }
 
 export async function familyPage(ctx) {
@@ -180,21 +175,21 @@ export async function familyPage(ctx) {
     })));
   }
 
+  const createHousehold = form('Create household', async values => {
+    await insertRow('households', { ...filters, manager_id: ctx.user.id, name: values.name.trim(), event_location: values.location.trim() });
+    await ctx.reload();
+  }, field('Household name', 'name', { required: true, maxLength: 100 }),
+    field('House location (optional)', 'location', { maxLength: 300 }));
   return [
     ...households.map(household => privateHousehold(ctx, household, members,
       dependents.filter(row => row.household_id === household.id))),
-    card('Birthdays',
+    householdDetails(ctx, 'birthdays', 'Birthdays',
       birthdayEditor(own, 'My birthday', values => putRow('member_birthdays', key, values),
         () => deleteRow('member_birthdays', key)),
       dependents.map(person => birthdayEditor(person, person.display_name,
         values => updateRow('dependents', { id: person.id }, values),
         () => updateRow('dependents', { id: person.id }, { birth_month: null, birth_day: null, share_birthday: false })))),
-    card(households.length ? 'Another household' : 'Your household',
-      node('details', { open: !households.length }, node('summary', {}, 'Create household'),
-        form('Create household', async values => {
-          await insertRow('households', { ...filters, manager_id: ctx.user.id, name: values.name.trim(), event_location: values.location.trim() });
-          await ctx.reload();
-        }, field('Household name', 'name', { required: true, maxLength: 100 }),
-        field('House location (optional)', 'location', { maxLength: 300 })))),
+    households.length ? householdDetails(ctx, 'create-household', 'Create another household', createHousehold)
+      : card('Your household', createHousehold),
   ];
 }

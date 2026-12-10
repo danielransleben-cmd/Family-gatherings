@@ -5,6 +5,15 @@ export function node(tag, props = {}, ...children) {
   return element;
 }
 
+export function rememberedDetails(openSections, key, label, ...content) {
+  const details = node('details', { open: openSections.has(key) }, node('summary', {}, label), content);
+  details.ontoggle = () => {
+    if (details.open) openSections.add(key);
+    else openSections.delete(key);
+  };
+  return details;
+}
+
 export function button(label, action, props = {}) {
   const control = node('button', { type: 'button', textContent: label, ...props });
   if (action) control.onclick = async () => {

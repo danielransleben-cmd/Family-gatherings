@@ -1,6 +1,6 @@
 import { putRow, readTable, rpc } from './auth.mjs?v=24';
 import { devicePushEnabled, devicePushSupported, disableDevicePush, enableDevicePush } from './device-push.mjs';
-import { today } from './calendar.mjs?v=31';
+import { today } from './calendar.mjs?v=32';
 import { button, card, dateLabel, form, node } from './ui.mjs';
 
 const categories = [
@@ -116,15 +116,17 @@ export async function notificationSettings(user) {
   }
   draw();
   return card('Notifications',
-    form('Save notification preferences', async values => {
-      await putRow('notification_preferences', { user_id: user.id },
-        Object.fromEntries(categories.map(([key]) => [key, Boolean(values[key])])));
-      window.dispatchEvent(new Event('fg-alerts-refresh'));
-      return 'Notification preferences saved.';
-    }, node('p', { className: 'muted' }, 'Conflicts and birthdays appear in Alerts.'), categories.map(([key, label]) => node('label', { className: 'check' },
-      node('input', { type: 'checkbox', name: key, checked: saved[key] }), label))),
     hint, deviceButton,
-    !supported && node('p', { className: 'muted' }, 'On iPhone or iPad, add Family Gatherings to your Home Screen, then enable alerts from there.'));
+    !supported && node('p', { className: 'muted' }, 'On iPhone or iPad, add Family Gatherings to your Home Screen, then enable alerts from there.'),
+    node('details', {}, node('summary', {}, 'Choose alert types'),
+      form('Save notification preferences', async values => {
+        await putRow('notification_preferences', { user_id: user.id },
+          Object.fromEntries(categories.map(([key]) => [key, Boolean(values[key])])));
+        window.dispatchEvent(new Event('fg-alerts-refresh'));
+        return 'Notification preferences saved.';
+      }, node('p', { className: 'muted' }, 'Conflicts and birthdays appear in Alerts.'),
+      categories.map(([key, label]) => node('label', { className: 'check' },
+        node('input', { type: 'checkbox', name: key, checked: saved[key] }), label)))));
 }
 
 export async function alertsPage(ctx) {

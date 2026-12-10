@@ -1,11 +1,11 @@
 import { calendarSyncCard, stopDeviceCalendarSync } from './calendar-sync.mjs?v=31';
-import { alertsPage, loadAlerts, notificationSettings, unreadCount } from './alerts.mjs?v=31';
+import { alertsPage, loadAlerts, notificationSettings, unreadCount } from './alerts.mjs?v=32';
 import { currentUser, login, logout, putRow, readTable, register, rpc, syncRememberedSession } from './auth.mjs?v=24';
-import { schedulePage } from './calendar.mjs?v=31';
+import { schedulePage } from './calendar.mjs?v=32';
 import { disableDevicePush } from './device-push.mjs';
 import { eventLink, readEventLink, withoutEventLink } from './event-links.mjs';
-import { eventPage, eventsPage, eventPlannerPage } from './events.mjs?v=31';
-import { familyPage, groupSettings } from './family.mjs?v=28';
+import { eventPage, eventsPage, eventPlannerPage } from './events.mjs?v=32';
+import { familyPage, groupSettings } from './family.mjs?v=32';
 import { button, card, field, form, node, select } from './ui.mjs';
 
 const app = document.querySelector('#app');
@@ -150,7 +150,7 @@ function signedOutPage() {
 
 async function accountPage(user, input, group) {
   const key = { user_id: user.id };
-  const [[profile], notifications] = await Promise.all([readTable('profiles', key), notificationSettings(user, action)]);
+  const [[profile], notifications] = await Promise.all([readTable('profiles', key), notificationSettings(user)]);
   if (input === 'notifications') return [notifications, button('Back to Account', () => go('account'))];
   const familyOptions = [
     card('Join a family', form('Accept invitation', async values => {
@@ -172,14 +172,15 @@ async function accountPage(user, input, group) {
     }, field('Family name', 'family', { required: true, maxLength: 100 }))),
   ];
   return [
-    card('Account', node('p', { className: 'muted' }, user.email ?? ''),
+    card('Account', node('details', {}, node('summary', {}, 'Profile and sign-in'),
+      node('p', { className: 'muted' }, user.email ?? ''),
       form('Save display name', async values => {
         const display_name = values.display.trim();
         if (!display_name) throw Error('Enter the name you want your family to see.');
         await putRow('profiles', key, { display_name });
         return 'Display name saved.';
       }, field('Display name', 'display', { value: profile?.display_name ?? '', required: true, maxLength: 100 })),
-      button('Sign out', signOut)),
+      button('Sign out', signOut))),
     calendarSyncCard(user, group, new URL(location.href).searchParams.get('calendar_sync')),
     notifications,
     ...(group && !pendingInvite ? [node('details', {}, node('summary', {}, 'Join or start another family'), familyOptions)] : familyOptions),

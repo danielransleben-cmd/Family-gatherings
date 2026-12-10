@@ -203,6 +203,10 @@ function plansEditor(ctx, own, ownKeys, startDate = today()) {
   const weekendStart = startsOn.querySelector('select');
   const choices = [...weekends.querySelectorAll('input')];
   const list = node('ul', { className: 'records' });
+  const savedLabel = node('summary');
+  const saved = node('details', {}, savedLabel, list);
+  const optionsLabel = node('summary');
+  const options = node('details', {}, optionsLabel, audience, type, weekends);
   const editing = node('h3', { hidden: true }, 'Edit plan');
   const cancel = button('Cancel edit', () => resetEditor(), { hidden: true });
   let blocks = [...(own?.blocks ?? [])];
@@ -213,6 +217,8 @@ function plansEditor(ctx, own, ownKeys, startDate = today()) {
     const recurring = mode.value === 'weekends';
     weekends.hidden = weekends.disabled = !recurring;
     endHint.textContent = recurring ? 'Repeat through (optional)' : 'Last day (optional)';
+    const qualifiers = [who.value === 'kids' && 'Kids away', recurring && 'Repeats'].filter(Boolean);
+    optionsLabel.textContent = ['Who and repeat options', ...qualifiers].join(' · ');
   };
 
   function resetEditor() {
@@ -221,6 +227,7 @@ function plansEditor(ctx, own, ownKeys, startDate = today()) {
     firstDay.value = today();
     submit.textContent = 'Save plan';
     editing.hidden = cancel.hidden = true;
+    options.open = false;
     message.textContent = '';
     updateMode();
   }
@@ -238,11 +245,13 @@ function plansEditor(ctx, own, ownKeys, startDate = today()) {
     submit.textContent = 'Save changes';
     message.textContent = '';
     updateMode();
-    who.focus();
+    options.open = who.value === 'kids' || mode.value === 'weekends';
+    (options.open ? who : firstDay).focus();
   }
 
   function refreshList() {
-    list.hidden = blocks.length === 0;
+    saved.hidden = blocks.length === 0;
+    savedLabel.textContent = 'Saved plans (' + blocks.length + ')';
     blocks.sort((a, b) => a.start_on.localeCompare(b.start_on));
     list.replaceChildren(...blocks.map(block => {
       const [label, ...detail] = blockDescription(block);
@@ -289,14 +298,14 @@ function plansEditor(ctx, own, ownKeys, startDate = today()) {
       saving = cancel.disabled = false;
     }
   },
-  audience, type, weekends,
-  node('div', { className: 'form-grid' }, node('label', {}, 'First day', firstDay), node('label', {}, endHint, lastDay)));
+  node('div', { className: 'form-grid' }, node('label', {}, 'First day', firstDay), node('label', {}, endHint, lastDay)),
+  options);
   const submit = editor.querySelector('[type=submit]');
   const message = editor.querySelector('[role=status]');
-  type.onchange = updateMode;
+  mode.onchange = who.onchange = updateMode;
   updateMode();
   refreshList();
-  return [editing, editor, cancel, list];
+  return [editing, editor, cancel, saved];
 }
 
 export function unavailableDates(schedule, start, days = 90) {

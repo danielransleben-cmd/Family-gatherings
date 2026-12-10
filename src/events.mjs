@@ -1,8 +1,8 @@
 import { deleteRow, insertRow, putRow, readAllRows, readTable, rpc, updateRow } from './auth.mjs?v=24';
-import { dateAssessment, dateRanking, plannerStatus, sharedSchedules, today } from './calendar.mjs?v=31';
+import { dateAssessment, dateRanking, plannerStatus, sharedSchedules, today } from './calendar.mjs?v=32';
 import { availabilityMonth, calendarIcon } from './availability-month.mjs?v=31';
 import { plannerEventTiming } from './planned-event.mjs';
-import { button, card, dateLabel, eventTimes, field, form, localInput, node, select } from './ui.mjs';
+import { button, card, dateLabel, eventTimes, field, form, localInput, node, rememberedDetails, select } from './ui.mjs';
 
 const responses = [['yes', 'Yes'], ['no', 'No']];
 const peopleList = new Intl.ListFormat('en', { type: 'conjunction' });
@@ -329,22 +329,20 @@ function rsvpCard(ctx, event, households, adults, children, adultReplies, childR
   return card('RSVP', picker, controls);
 }
 
-function familyResponsesCard(ctx, adultReplies, childReplies) {
-  const counts = responses.map(([key, caption]) => {
-    const names = [
+function familyResponses(ctx, adultReplies, childReplies) {
+  return responses.map(([key, caption]) => ({
+    caption,
+    names: [
       ...adultReplies.filter(row => row.response === key).map(row => ctx.name(row.user_id)),
       ...childReplies.filter(row => row.response === key).map(row => row.display_name),
-    ];
-    return node('details', {}, node('summary', {}, caption + ' · ' + names.length),
-      names.length ? node('ul', {}, names.map(name => node('li', {}, name))) : node('p', { className: 'muted' }, 'No responses yet.'));
-  });
-  return card('Family responses', node('div', { className: 'rsvp-counts' }, counts));
+    ],
+  }));
 }
 
-function contributionsCard(ctx, event, households, contributions) {
+function contributionControls(ctx, event, households, contributions) {
   const { picker, preferred } = householdChoice(ctx, households);
   const active = event.status !== 'cancelled';
-  return card('We are bringing',
+  return [
     contributions.length ? node('ul', { className: 'records' }, contributions.map(row => node('li', {},
       node('div', {}, node('strong', {}, row.item),
         node('div', { className: 'muted' }, row.household_name ?? ctx.name(row.poster_id))),
@@ -361,7 +359,7 @@ function contributionsCard(ctx, event, households, contributions) {
       });
       await ctx.reload();
     }, picker, field(preferred && !picker ? 'What ' + preferred.name + ' is bringing' : 'Item', 'item',
-      { required: true, maxLength: 750 })));
+      { required: true, maxLength: 750 }))];
 }
 
 function eventReminder(ctx, event) {
@@ -374,23 +372,21 @@ function eventReminder(ctx, event) {
   })), feedback];
 }
 
-function conflictsCard(ctx, event, conflicts) {
+function conflictControls(ctx, event, conflicts) {
   const own = conflicts.find(row => row.user_id === ctx.user.id);
   const key = { event_id: event.id, user_id: ctx.user.id };
-  return card('Event conflicts',
+  return [
     conflicts.length ? node('ul', { className: 'records' }, conflicts.map(row =>
       node('li', {}, node('div', {}, node('strong', {}, ctx.name(row.user_id)),
         row.note && node('p', { className: 'user-text' }, row.note))))) : null,
-    event.status !== 'cancelled' && node('details', {}, node('summary', {}, own ? 'Edit my conflict' : 'Flag a conflict'),
-      node('p', { className: 'muted' }, 'Family members can see your flag and any note you add.'),
-      form(own ? 'Update conflict' : 'Report conflict', async values => {
-        await putRow('event_conflicts', key, { note: values.note.trim() }, { group_id: ctx.group.id });
-        await ctx.reload();
-      }, node('label', {}, 'Note (optional)', node('textarea', { name: 'note', maxLength: 300, value: own?.note ?? '' })))),
+    event.status !== 'cancelled' && form(own ? 'Update conflict' : 'Report conflict', async values => {
+      await putRow('event_conflicts', key, { note: values.note.trim() }, { group_id: ctx.group.id });
+      await ctx.reload();
+    }, node('label', {}, 'Note for your family (optional)', node('textarea', { name: 'note', maxLength: 300, value: own?.note ?? '' }))),
     own && button('Clear my conflict', ctx.action(async () => {
       await deleteRow('event_conflicts', key);
       await ctx.reload();
-    })));
+    }))];
 }
 
 export async function eventPage(ctx, id) {
@@ -418,6 +414,17 @@ export async function eventPage(ctx, id) {
     ...dependents.map(dependent => ({ display_name: dependent.display_name,
       response: dependentReplies.find(reply => reply.dependent_id === dependent.id)?.response })),
   ];
+  const open = (ctx.view.eventDetails ??= new Set());
+  const section = (key, label, ...content) => rememberedDetails(open, id + ':' + key, label, content);
+  const responseGroups = familyResponses(ctx, rsvps, householdResponses);
+  const responseTally = responseGroups.map(({ caption, names }) => names.length + ' ' + caption.toLowerCase()).join(', ');
+  const alternatives = organizer && event.starts_at && conflicts.length > 0 && event.status !== 'cancelled'
+    && button('Find alternative dates', () => {
+      const start = event.all_day ? null : new Date(event.starts_at);
+      const end = event.ends_at && !event.all_day ? new Date(event.ends_at) : null;
+      const clock = value => value?.toTimeString().slice(0, 5) ?? '';
+      return ctx.go('planner', { date: today(), from: end ? clock(start) : '', to: clock(end), replace: event.id });
+    });
   return [
     button('Back to calendar', () => ctx.go('events')),
     card(event.title,
@@ -427,32 +434,34 @@ export async function eventPage(ctx, id) {
       eventStatus(event.status),
       event.description && node('p', { className: 'user-text' }, event.description),
       canPing && eventReminder(ctx, event),
-      organizer && event.starts_at && conflicts.length > 0 && event.status !== 'cancelled' && button('Find alternative dates', () => {
-        const start = event.all_day ? null : new Date(event.starts_at);
-        const end = event.ends_at && !event.all_day ? new Date(event.ends_at) : null;
-        const clock = value => value?.toTimeString().slice(0, 5) ?? '';
-        return ctx.go('planner', { date: today(), from: end ? clock(start) : '', to: clock(end), replace: event.id });
-      }),
-      (organizer || canDownload) && node('details', {}, node('summary', {}, 'Event options'),
+      (organizer || canDownload) && section('options', 'Event options',
         canDownload && button('Download calendar event', () => calendarFile(event)),
-        organizer && node('details', {}, node('summary', {}, 'Edit event'), eventEditor(ctx, event, undefined, undefined, locations)))),
+        organizer && section('edit', 'Edit event', eventEditor(ctx, event, undefined, undefined, locations)))),
     rsvpCard(ctx, event, households, householdAdults, dependents, rsvps, dependentReplies),
-    familyResponsesCard(ctx, rsvps, householdResponses),
-    contributionsCard(ctx, event, households, contributions),
-    conflictsCard(ctx, event, conflicts),
-    node('details', { className: 'event-discussion' }, node('summary', {}, 'Discussion' + (comments.length ? ' (' + comments.length + ')' : '')),
-      comments.sort((a, b) => a.created_at.localeCompare(b.created_at)).map(comment =>
-      node('article', { className: 'subcard' },
-        node('strong', {}, ctx.name(comment.user_id)), node('p', { className: 'muted' }, dateLabel(comment.created_at)),
-        node('p', { className: 'user-text' }, comment.body),
-        comment.user_id === ctx.user.id && button('Delete comment', ctx.action(async () => {
-          if (!window.confirm('Delete your comment?')) return;
-          await deleteRow('event_comments', { id: comment.id, ...eventKey });
+    card('Event activity',
+      section('responses', 'Family responses · ' + responseTally,
+        node('div', { className: 'rsvp-counts' }, responseGroups.map(({ caption, names }) =>
+          node('div', {}, node('h3', {}, caption),
+            names.length ? node('ul', {}, names.map(name => node('li', {}, name)))
+              : node('p', { className: 'muted' }, 'No responses yet.'))))),
+      section('contributions', 'We are bringing' + (contributions.length ? ' (' + contributions.length + ')' : ''),
+        contributionControls(ctx, event, households, contributions)),
+      (event.status !== 'cancelled' || conflicts.length > 0) && section('conflicts',
+        conflicts.length ? 'Event conflicts (' + conflicts.length + ')' : 'Flag a conflict',
+        alternatives, conflictControls(ctx, event, conflicts)),
+      section('discussion', 'Discussion' + (comments.length ? ' (' + comments.length + ')' : ''),
+        comments.sort((a, b) => a.created_at.localeCompare(b.created_at)).map(comment =>
+          node('article', { className: 'subcard' },
+            node('strong', {}, ctx.name(comment.user_id)), node('p', { className: 'muted' }, dateLabel(comment.created_at)),
+            node('p', { className: 'user-text' }, comment.body),
+            comment.user_id === ctx.user.id && button('Delete comment', ctx.action(async () => {
+              if (!window.confirm('Delete your comment?')) return;
+              await deleteRow('event_comments', { id: comment.id, ...eventKey });
+              await ctx.reload();
+            })))),
+        form('Post comment', async values => {
+          await insertRow('event_comments', { ...eventKey, user_id: ctx.user.id, body: values.body.trim() });
           await ctx.reload();
-        })))),
-    form('Post comment', async values => {
-      await insertRow('event_comments', { ...eventKey, user_id: ctx.user.id, body: values.body.trim() });
-      await ctx.reload();
-    }, node('label', {}, 'Comment', node('textarea', { name: 'body', required: true, maxLength: 4000 })))),
+        }, node('label', {}, 'Comment', node('textarea', { name: 'body', required: true, maxLength: 4000 }))))),
   ];
 }
